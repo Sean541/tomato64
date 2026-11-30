@@ -20,15 +20,17 @@
 <script>
 
 /* DDNS2CLS-BEGIN */
-//	<% nvram("ddnsx0,ddnsx1,ddnsx0_refresh,ddnsx1_refresh,ddnsx0_save,ddnsx1_save,ddnsx0_cktime,ddnsx1_cktime,ddnsx0_opendns,ddnsx1_opendns,ddnsx_custom_if,wan_proto,wan_addget,dnscrypt_proxy,stubby_proxy,dnscrypt_priority,stubby_priority"); %>
+//	<% nvram("ddnsx0,ddnsx1,ddnsx0_refresh,ddnsx1_refresh,ddnsx0_save,ddnsx1_save,ddnsx0_cktime,ddnsx1_cktime,ddnsx0_fodelay,ddnsx1_fodelay,ddnsx0_opendns,ddnsx1_opendns,ddnsx_custom_if,wan_proto,wan_weight,wan_addget,mwan_num,dnscrypt_proxy,stubby_proxy,dnscrypt_priority,stubby_priority"); %>
 
 var clients_num = 2;
 /* DDNS2CLS-END */
 /* DDNS4CLS-BEGIN */
-//	<% nvram("ddnsx0,ddnsx1,ddnsx2,ddnsx3,ddnsx0_refresh,ddnsx1_refresh,ddnsx2_refresh,ddnsx3_refresh,ddnsx0_save,ddnsx1_save,ddnsx2_save,ddnsx3_save,ddnsx0_cktime,ddnsx1_cktime,ddnsx2_cktime,ddnsx3_cktime,ddnsx0_opendns,ddnsx1_opendns,ddnsx2_opendns,ddnsx3_opendns,ddnsx_custom_if,wan_proto,wan_addget,dnscrypt_proxy,stubby_proxy,dnscrypt_priority,stubby_priority"); %>
+//	<% nvram("ddnsx0,ddnsx1,ddnsx2,ddnsx3,ddnsx0_refresh,ddnsx1_refresh,ddnsx2_refresh,ddnsx3_refresh,ddnsx0_save,ddnsx1_save,ddnsx2_save,ddnsx3_save,ddnsx0_cktime,ddnsx1_cktime,ddnsx2_cktime,ddnsx3_cktime,ddnsx0_fodelay,ddnsx1_fodelay,ddnsx2_fodelay,ddnsx3_fodelay,ddnsx0_opendns,ddnsx1_opendns,ddnsx2_opendns,ddnsx3_opendns,ddnsx_custom_if,wan_proto,wan_weight,wan_addget,mwan_num,dnscrypt_proxy,stubby_proxy,dnscrypt_priority,stubby_priority"); %>
 
 var clients_num = 4;
 /* DDNS4CLS-END */
+
+var cprefix = 'basic_ddns';
 
 /* REMOVE-BEGIN
 t = hostname (top)
@@ -170,6 +172,22 @@ function verifyFields(focused, quiet) {
 	var count_enabled_wans = 0;
 	var txt = 'not available when <a href="advanced-dhcpdns.asp">\'Use received DNS with user-entered DNS\'<\/a> is enabled';
 	var set_custom_if = '';
+	var mwan_num, primary_wans, failover_wans, is_failover_mode, is_fo_sel, fo_en;
+
+	mwan_num = parseInt(nvram.mwan_num, 10) || 1;
+	if (mwan_num > MAXWAN_NUM) mwan_num = MAXWAN_NUM;
+	primary_wans = 0;
+	failover_wans = 0;
+	for (j = 1; j <= mwan_num; ++j) {
+		k = (j > 1) ? j : '';
+		if (nvram['wan'+k+'_proto'] == 'disabled')
+			break;
+		if ((parseInt(nvram['wan'+k+'_weight'], 10) || 0) > 0)
+			primary_wans++;
+		else
+			failover_wans++;
+	}
+	is_failover_mode = (primary_wans == 1 && failover_wans >= 1);
 
 	/* prepare used_wans[] array */
 	for (i = 0; i < clients_num; ++i) {
@@ -342,6 +360,34 @@ function verifyFields(focused, quiet) {
 			}
 		}
 
+		e = E('_f_ddnsx'+i+'_wanip');
+		e.options[2 * MAXWAN_NUM].disabled = !is_failover_mode;
+		e.options[2 * MAXWAN_NUM + 1].disabled = !is_failover_mode;
+		if (!is_failover_mode) {
+			if (e.value == 'failover') {
+				e.value = 'wan';
+				if (e.selectedIndex < 0 || e.options[e.selectedIndex].disabled) {
+					for (j = 0; j < MAXWAN_NUM; ++j) {
+						if (!e.options[j].disabled) {
+							e.selectedIndex = j;
+							break;
+						}
+					}
+				}
+			}
+			else if (e.value == '@failover') {
+				e.value = '@1';
+				if (e.selectedIndex < 0 || e.options[e.selectedIndex].disabled) {
+					for (j = MAXWAN_NUM; j < 2 * MAXWAN_NUM; ++j) {
+						if (!e.options[j].disabled) {
+							e.selectedIndex = j;
+							break;
+						}
+					}
+				}
+			}
+		}
+
 		/* external checker + no WAN mode + enabled: handle custom interface */
 		b = (E('_f_ddnsx'+i+'_wanip').value.indexOf('@') != -1) && no_wan_mode && enabled;
 		elem.display(E('nsx_'+i+'_custom_if'), b);
@@ -361,6 +407,15 @@ function verifyFields(focused, quiet) {
 		}
 		else
 			ferror.clear(e);
+
+		is_fo_sel = enabled && ((E('_f_ddnsx'+i+'_wanip').value == 'failover') || (E('_f_ddnsx'+i+'_wanip').value == '@failover'));
+		elem.display(PR('_f_ddnsx'+i+'_fodelay_en'), is_fo_sel);
+		fo_en = is_fo_sel && E('_f_ddnsx'+i+'_fodelay_en').checked;
+		elem.display('nsx_'+i+'_fodelay', fo_en);
+		if (fo_en && !v_range('_f_ddnsx'+i+'_fodelay', quiet, 1, 60))
+			ok = 0;
+		else
+			ferror.clear(E('_f_ddnsx'+i+'_fodelay'));
 	}
 
 	/* external checker + no WAN mode: copy custom interface to all clients */
@@ -373,7 +428,7 @@ function verifyFields(focused, quiet) {
 }
 
 function save() {
-	var fom, i, j, k, l, m, s, data, a, b, op;
+	var fom, i, j, k, l, m, s, data, a, b, op, fo_sel;
 	var setopendns = [0, 0];
 	var bits = [];
 
@@ -400,6 +455,8 @@ function save() {
 		fom['ddnsx'+i+'_ip'].value = (fom['_f_ddnsx'+i+'_wanip'].value == 'custom' ? fom['_f_custom_ip'+i].value : fom['_f_ddnsx'+i+'_wanip'].value);
 		fom['ddnsx'+i+'_cktime'].disabled = 0; /* reset */
 		fom['ddnsx'+i+'_cktime'].value = fom['_f_ddnsx'+i+'_cktime'].value > 0 ? fom['_f_ddnsx'+i+'_cktime'].value : fom['ddnsx'+i+'_cktime'].disabled = 1;
+		fo_sel = (fom['_f_ddnsx'+i+'_wanip'].value == 'failover') || (fom['_f_ddnsx'+i+'_wanip'].value == '@failover');
+		fom['ddnsx'+i+'_fodelay'].value = (fo_sel && fom['_f_ddnsx'+i+'_fodelay_en'].checked) ? fom['_f_ddnsx'+i+'_fodelay'].value : 0;
 		fom['ddnsx'+i+'_opendns'].value = 0; /* init with 0 */
 
 		s = [];
@@ -561,6 +618,7 @@ REMOVE-END */
 }
 
 function init() {
+	restoreVisibility(cprefix, 'notes');
 	up.initPage(250, 5);
 }
 </script>
@@ -599,6 +657,8 @@ function init() {
 <input type="hidden" name="ddnsx1_save" value="">
 <input type="hidden" name="ddnsx0_cktime" value="">
 <input type="hidden" name="ddnsx1_cktime" value="">
+<input type="hidden" name="ddnsx0_fodelay" value="">
+<input type="hidden" name="ddnsx1_fodelay" value="">
 <input type="hidden" name="ddnsx0_opendns">
 <input type="hidden" name="ddnsx1_opendns">
 <!-- DDNS4CLS-BEGIN -->
@@ -612,6 +672,8 @@ function init() {
 <input type="hidden" name="ddnsx3_save" value="">
 <input type="hidden" name="ddnsx2_cktime" value="">
 <input type="hidden" name="ddnsx3_cktime" value="">
+<input type="hidden" name="ddnsx2_fodelay" value="">
+<input type="hidden" name="ddnsx3_fodelay" value="">
 <input type="hidden" name="ddnsx2_opendns">
 <input type="hidden" name="ddnsx3_opendns">
 <!-- DDNS4CLS-END -->
@@ -624,6 +686,7 @@ function init() {
 
 	for (i = 1; i <= MAXWAN_NUM; ++i)
 		wanIpSources.push('wan'+((i > 1) ? i : ''));
+	wanIpSources.push('failover');
 
 	for (i = 0; i < clients_num; ++i) {
 		W('<div class="section-title">Dynamic DNS Client '+(i + 1)+'<\/div><div class="section">');
@@ -662,10 +725,14 @@ function init() {
 			wanIpOptions.push(['@'+j, 'External WAN'+(j - 1)+' IP checker']);
 
 		wanIpOptions.push(
+			['failover', 'Use Failover WAN IP'],
+			['@failover', 'External Failover WAN IP checker'],
 			['0.0.0.0','Offline (0.0.0.0)'],
 			['10.1.1.1','Offline (10.1.1.1)'],
 			['custom','Custom IP Address...']
 		);
+
+		var fodelay = fixInt(nvram['ddnsx'+i+'_fodelay'], 0, 60, 0);
 
 		createFieldTable('', [
 			{ title: 'Service', name: 'f_service'+i, type: 'select', options: services, value: v[0] },
@@ -690,6 +757,9 @@ function init() {
 				{ name: 'f_ddnsx'+i+'_custom_if', type: 'text', maxlen: 6, size: 6, prefix: '<span id="nsx_'+i+'_custom_if"><span id="note_cktime1_'+i+'a">interface:<\/span>', suffix: '<\/span>', value: nvram['ddnsx_custom_if'] },
 				{ name: 'f_ddnsx'+i+'_cktime', type: 'text', maxlen: 5, size: 6, prefix: '<span id="nsx_'+i+'_cktime"><span id="note_cktime1_'+i+'b">every:<\/span>', suffix: '<span id="note_cktime2_'+i+'">mins (5 - 99999, default: 10)<\/span><\/span>', value: nvram['ddnsx'+i+'_cktime'] } ] },
 				{ title: 'Custom IP address', indent: 2, name: 'f_custom_ip'+i, type: 'text', maxlen: 15, size: 20, value: (a ? s : ''), hidden: !a },
+				{ title: 'Failover delay', indent: 2, multi: [
+					{ name: 'f_ddnsx'+i+'_fodelay_en', type: 'checkbox', value: (fodelay > 0) },
+					{ name: 'f_ddnsx'+i+'_fodelay', type: 'text', maxlen: 2, size: 4, prefix: '<span id="nsx_'+i+'_fodelay">&nbsp;', suffix: ' mins (1 - 60)<\/span>', value: (fodelay > 0 ? fodelay : 1) } ] },
 			{ title: 'Auto refresh every', name: 'ddnsx'+i+'_refresh', type: 'text', maxlen: 8, size: 8, suffix: '<small> days (0 - disable)<\/small>', value: fixInt(nvram['ddnsx'+i+'_refresh'], 0, 90, 28) },
 			{ title: '', rid: 'spacer2_'+i },
 			{ title: 'Last IP Address', custom: '<span id="str-update'+i+'"><\/span>', rid: 'last-update'+i, hidden: 1 },
@@ -705,6 +775,16 @@ function init() {
 	createFieldTable('', [ { title: 'Current DNS:', text: '<span id="o_dns">&nbsp;<\/span>' } ]);
 	W('<\/div>');
 </script>
+
+<!-- / / / -->
+
+<script>writeToggleSectionTitle('Notes', 'notes');</script>
+<div class="section" id="sesdiv_notes" style="display:none">
+	<ul>
+		<li><b>Use Failover WAN IP / External Failover WAN IP checker</b> - Available only when MultiWAN is configured in failover mode on <a href="basic-network.asp">Basic: Network</a> (one primary WAN with weight &gt; 0 and at least one failover WAN with weight = 0). Automatically updates the hostname to the failover WAN IP when the primary WAN goes down, and back to the primary WAN IP when it recovers.</li>
+		<li><b>Failover delay</b> - Optional debounce timer (1 - 60 minutes, disabled by default) shown when a failover IP mode is selected. Delays updating DDNS to the failover WAN IP during brief primary WAN outages; if the primary WAN recovers before the delay expires, the pending failover update is canceled automatically. Clicking <i>Force next update</i> bypasses the delay.</li>
+	</ul>
+</div>
 
 <!-- / / / -->
 

@@ -537,9 +537,11 @@ static inline void stop_jffs2(void) { };
 extern void start_ddns(void);
 extern void stop_ddns(void);
 extern int ddns_update_main(int argc, char **argv);
+extern void ddns_check_failover_delay(void);
 #else
 static inline void start_ddns(void) { };
 static inline void stop_ddns(void) { };
+static inline void ddns_check_failover_delay(void) { };
 #endif
 
 /* misc.c */

@@ -25,12 +25,13 @@
 wl_ifaces=[];
 /* BCM53XX-NO-END */
 /* TOMATO64-REMOVE-BEGIN */
-//	<% nvram("dhcp_lease,dhcpd_startip,dhcpd_endip,lan_dhcp,lan_gateway,lan_ipaddr,lan_netmask,lan_proto,lan_state,lan_desc,lan_invert,wl_security_mode,wl_wds_enable,wl_channel,wl_closed,wl_crypto,wl_key,wl_key1,wl_key2,wl_key3,wl_key4,wl_clap_hwaddr,wl_lazywds,wl_mode,wl_net_mode,wl_passphrase,wl_radio,wl_radius_ipaddr,wl_radius_port,wl_ssid,wl_wds,wl_wep_bit,wl_wpa_gtk_rekey,wl_wpa_psk,wl_radius_key,wl_auth,wl_hwaddr,t_features,wl_nbw_cap,wl_nctrlsb,wl_nband,wl_phytype,lan_ifname,lan_stp,cstats_enable,wan_proto,wan_weight,wan_modem_type,wan_modem_pin,wan_modem_dev,wan_modem_init,wan_modem_apn,wan_modem_speed,wan_modem_band,wan_modem_roam,wan_ppp_username,wan_ppp_passwd,wan_ppp_service,wan_l2tp_server_ip,wan_pptp_dhcp,wan_ipaddr,wan_netmask,wan_gateway,wan_pptp_server_ip,wan_ppp_custom,wan_ppp_demand,wan_ppp_idletime,wan_ppp_demand_dnsip,wan_ppp_redialperiod,wan_pppoe_lei,wan_pppoe_lef,wan_mtu_enable,wan_mtu,wan_ppp_mlppp,wan_modem_ipaddr,wan_sta,wan_dns,wan_dns_auto,wan_ifnameX,wan_ckmtd,wan_ck_pause,mwan_num,mwan_cktime,mwan_ckdst,mwan_tune_gc,wan_hilink_ip,wan_status_script,dnscrypt_proxy,dnscrypt_priority,stubby_proxy,stubby_priority,dhcp_moveip,smart_connect_x"); %>
+//	<% nvram("dhcp_lease,dhcpd_startip,dhcpd_endip,lan_dhcp,lan_gateway,lan_ipaddr,lan_netmask,lan_proto,lan_state,lan_desc,lan_invert,wl_security_mode,wl_wds_enable,wl_channel,wl_closed,wl_crypto,wl_key,wl_key1,wl_key2,wl_key3,wl_key4,wl_clap_hwaddr,wl_lazywds,wl_mode,wl_net_mode,wl_passphrase,wl_radio,wl_radius_ipaddr,wl_radius_port,wl_ssid,wl_wds,wl_wep_bit,wl_wpa_gtk_rekey,wl_wpa_psk,wl_radius_key,wl_auth,wl_hwaddr,t_features,wl_nbw_cap,wl_nctrlsb,wl_nband,wl_phytype,lan_ifname,lan_stp,cstats_enable,wan_proto,wan_weight,wan_modem_type,wan_modem_pin,wan_modem_dev,wan_modem_init,wan_modem_apn,wan_modem_speed,wan_modem_band,wan_modem_roam,wan_ppp_username,wan_ppp_passwd,wan_ppp_service,wan_l2tp_server_ip,wan_pptp_dhcp,wan_ipaddr,wan_netmask,wan_gateway,wan_pptp_server_ip,wan_ppp_custom,wan_ppp_demand,wan_ppp_idletime,wan_ppp_demand_dnsip,wan_ppp_redialperiod,wan_pppoe_lei,wan_pppoe_lef,wan_mtu_enable,wan_mtu,wan_ppp_mlppp,wan_modem_ipaddr,wan_sta,wan_dns,wan_dns_auto,wan_ifnameX,wan_ckmtd,wan_ck_pause,mwan_num,mwan_cktime,mwan_ckdst,mwan_tune_gc,wan_hilink_ip,wan_status_script,dnscrypt_proxy,dnscrypt_priority,stubby_proxy,stubby_priority,dhcp_moveip,smart_connect_x,ddnsx0_ip,ddnsx1_ip,ddnsx2_ip,ddnsx3_ip"); %>
 /* TOMATO64-REMOVE-END */
 /* TOMATO64-BEGIN */
-//	<% nvram("dhcp_lease,dhcpd_startip,dhcpd_endip,lan_dhcp,lan_gateway,lan_ipaddr,lan_netmask,lan_proto,lan_state,lan_desc,lan_invert,wl_security_mode,wl_wds_enable,wl_channel,wl_closed,wl_crypto,wl_key,wl_key1,wl_key2,wl_key3,wl_key4,wl_clap_hwaddr,wl_lazywds,wl_mode,wl_net_mode,wl_passphrase,wl_radio,wl_radius_ipaddr,wl_radius_port,wl_ssid,wl_wds,wl_wep_bit,wl_wpa_gtk_rekey,wl_wpa_psk,wl_radius_key,wl_auth,wl_hwaddr,t_features,wl_nbw_cap,wl_nctrlsb,wl_nband,wl_phytype,lan_ifname,lan_stp,cstats_enable,wan_proto,wan_weight,wan_modem_type,wan_modem_pin,wan_modem_dev,wan_modem_init,wan_modem_apn,wan_modem_speed,wan_modem_band,wan_modem_roam,wan_ppp_username,wan_ppp_passwd,wan_ppp_service,wan_l2tp_server_ip,wan_pptp_dhcp,wan_ipaddr,wan_netmask,wan_gateway,wan_pptp_server_ip,wan_ppp_custom,wan_ppp_demand,wan_ppp_idletime,wan_ppp_demand_dnsip,wan_ppp_redialperiod,wan_pppoe_lei,wan_pppoe_lef,wan_mtu_enable,wan_mtu,wan_ppp_mlppp,wan_modem_ipaddr,wan_sta,wan_dns,wan_dns_auto,wan_ifnameX,wan_ckmtd,wan_ck_pause,mwan_num,mwan_cktime,mwan_ckdst,mwan_tune_gc,wan_hilink_ip,wan_status_script,dnscrypt_proxy,dnscrypt_priority,stubby_proxy,stubby_priority,dhcp_moveip,smart_connect_x,wifi_sta_list,wan_ifnameX_vlan"); %>
+//	<% nvram("dhcp_lease,dhcpd_startip,dhcpd_endip,lan_dhcp,lan_gateway,lan_ipaddr,lan_netmask,lan_proto,lan_state,lan_desc,lan_invert,wl_security_mode,wl_wds_enable,wl_channel,wl_closed,wl_crypto,wl_key,wl_key1,wl_key2,wl_key3,wl_key4,wl_clap_hwaddr,wl_lazywds,wl_mode,wl_net_mode,wl_passphrase,wl_radio,wl_radius_ipaddr,wl_radius_port,wl_ssid,wl_wds,wl_wep_bit,wl_wpa_gtk_rekey,wl_wpa_psk,wl_radius_key,wl_auth,wl_hwaddr,t_features,wl_nbw_cap,wl_nctrlsb,wl_nband,wl_phytype,lan_ifname,lan_stp,cstats_enable,wan_proto,wan_weight,wan_modem_type,wan_modem_pin,wan_modem_dev,wan_modem_init,wan_modem_apn,wan_modem_speed,wan_modem_band,wan_modem_roam,wan_ppp_username,wan_ppp_passwd,wan_ppp_service,wan_l2tp_server_ip,wan_pptp_dhcp,wan_ipaddr,wan_netmask,wan_gateway,wan_pptp_server_ip,wan_ppp_custom,wan_ppp_demand,wan_ppp_idletime,wan_ppp_demand_dnsip,wan_ppp_redialperiod,wan_pppoe_lei,wan_pppoe_lef,wan_mtu_enable,wan_mtu,wan_ppp_mlppp,wan_modem_ipaddr,wan_sta,wan_dns,wan_dns_auto,wan_ifnameX,wan_ckmtd,wan_ck_pause,mwan_num,mwan_cktime,mwan_ckdst,mwan_tune_gc,wan_hilink_ip,wan_status_script,dnscrypt_proxy,dnscrypt_priority,stubby_proxy,stubby_priority,dhcp_moveip,smart_connect_x,wifi_sta_list,wan_ifnameX_vlan,ddnsx0_ip,ddnsx1_ip,ddnsx2_ip,ddnsx3_ip"); %>
 /* TOMATO64-END */
 
+var cprefix = 'basic_network';
 var sta_list = [];
 /* BCM53XX-BEGIN */
 function refresh_sta_list() {
@@ -1639,6 +1640,7 @@ function save() {
 	var a, b, c, d, e;
 	var i, j;
 	var u, uidx, wan_uidx, wmode, sm2, wradio;
+	var primary_wans, failover_wans, is_failover_mode;
 	var curr_mwan_num = E('_mwan_num').value;
 	var s = '';
 
@@ -1988,6 +1990,35 @@ REMOVE-END */
 
 	fom.mwan_tune_gc.value = ((fom['_f_mwan_tune_gc'].checked && curr_mwan_num > 1) ? 1 : 0);
 
+	primary_wans = 0;
+	failover_wans = 0;
+	for (uidx = 1; uidx <= curr_mwan_num; ++uidx) {
+		u = (uidx > 1) ? uidx : '';
+		if (fom['wan'+u+'_proto'].value == 'disabled')
+			break;
+		if ((parseInt(E('_wan'+u+'_weight').value, 10) || 0) > 0)
+			primary_wans++;
+		else
+			failover_wans++;
+	}
+	is_failover_mode = (primary_wans == 1 && failover_wans >= 1);
+	for (i = 0; i < 4; ++i) {
+		if (!fom['ddnsx'+i+'_ip'])
+			continue;
+		if (!is_failover_mode && nvram['ddnsx'+i+'_ip'] == 'failover') {
+			fom['ddnsx'+i+'_ip'].disabled = 0;
+			fom['ddnsx'+i+'_ip'].value = 'wan';
+			nvram['ddnsx'+i+'_ip'] = fom['ddnsx'+i+'_ip'].value;
+		}
+		else if (!is_failover_mode && nvram['ddnsx'+i+'_ip'] == '@failover') {
+			fom['ddnsx'+i+'_ip'].disabled = 0;
+			fom['ddnsx'+i+'_ip'].value = '@1';
+			nvram['ddnsx'+i+'_ip'] = fom['ddnsx'+i+'_ip'].value;
+		}
+		else
+			fom['ddnsx'+i+'_ip'].disabled = 1;
+	}
+
 	if (s != '') /* workaround to set wanX_proto to disabled on every inactive WAN */
 		pre_submit(s);
 
@@ -2045,6 +2076,7 @@ function init() {
 	}
 	refreshWanSection();
 	eventHandler();
+	restoreVisibility(cprefix, 'notes');
 }
 </script>
 
@@ -2076,6 +2108,12 @@ function init() {
 <!-- BSD-END -->
 <input type="hidden" name="mwan_tune_gc" value="0">
 <input type="hidden" name="dhcp_moveip" value="0">
+<input type="hidden" name="ddnsx0_ip" value="" disabled="disabled">
+<input type="hidden" name="ddnsx1_ip" value="" disabled="disabled">
+<!-- DDNS4CLS-BEGIN -->
+<input type="hidden" name="ddnsx2_ip" value="" disabled="disabled">
+<input type="hidden" name="ddnsx3_ip" value="" disabled="disabled">
+<!-- DDNS4CLS-END -->
 <div id="sta_reset" style="display:none"></div>
 
 <script>
@@ -2382,6 +2420,15 @@ function init() {
 	}
 /* for each wlif */
 </script>
+
+<!-- / / / -->
+
+<script>writeToggleSectionTitle('Notes', 'notes');</script>
+<div class="section" id="sesdiv_notes" style="display:none">
+	<ul>
+		<li><b>MultiWAN Failover &amp; DDNS</b> - Failover DDNS modes on <a href="basic-ddns.asp">Basic: DDNS Client</a> require exactly one active primary WAN (<i>Load Balance Weight</i> &gt; 0) and at least one active failover WAN (<i>Load Balance Weight</i> = 0). Saving a configuration that leaves failover mode (such as enabling load balancing with more than one WAN weight &gt; 0, removing all failover WANs with weight = 0, disabling a WAN, or reducing the number of logical WANs to 1) will automatically disable failover DDNS and reset affected clients to WAN0 (or External WAN0 IP checker).</li>
+	</ul>
+</div>
 
 <!-- / / / -->
 

@@ -578,6 +578,14 @@ int mwan_route_main(int argc, char **argv)
 
 			stop_dnsmasq();
 			start_dnsmasq();
+
+			if (nvram_get_int("ntp_ready")) {
+				stop_ddns();
+				start_ddns();
+			}
+		}
+		else if (nvram_get_int("ntp_ready")) {
+			ddns_check_failover_delay();
 		}
 		strlcpy(mwan_last, mwan_curr, sizeof(mwan_last));
 		sleep(check_time);

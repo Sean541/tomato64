@@ -78,6 +78,7 @@ char *blob = NULL;
 char ifname[16];
 static int mdu_http_force_af = 0;
 static int mdu_addr_cache_cold = 0;
+static int mdu_no_wan_mode = 0;
 char sPrefix[8];
 int error_exitcode = 1;
 int g_argc;
@@ -122,7 +123,7 @@ static const char services6[][2][23] = {
 
 static int mdu_mwan_route_enabled(void)
 {
-	return (ifname[0] != '\0') && (nvram_get_int("mwan_num") > 1);
+	return (!mdu_no_wan_mode) && (ifname[0] != '\0') && (mwan_active_num() > 1);
 }
 
 #if defined(USE_LIBCURL) || defined(TCONFIG_IPV6)
@@ -265,19 +266,17 @@ static int mdu_route_conflict(const char *ip)
 /* Returns 1 if pinned, 0 if not required, -1 if routing failed. */
 static int mdu_route_add(const char *ip, mdu_route_t *route)
 {
-	char add_cmd[256], args[160], key[32], ppp_file[64];
+	char add_cmd[256], args[160], key[32];
 	const char *gateway;
 	struct in_addr addr;
-	int n;
+	int n, proto;
 
 	memset(route, 0, sizeof(*route));
 	if (!mdu_mwan_route_enabled() || mdu_addr_family(ip, NULL, 0) != AF_INET)
 		return 0;
 
-	n = snprintf(ppp_file, sizeof(ppp_file), "/tmp/ppp/pppd%s", sPrefix);
-	if ((n < 0) || ((size_t)n >= sizeof(ppp_file)))
-		return -1;
-	if (f_exists(ppp_file) || !sPrefix[0]) {
+	proto = sPrefix[0] ? get_wanx_proto(sPrefix) : WP_DISABLED;
+	if (!sPrefix[0] || proto == WP_PPPOE || proto == WP_PPTP || proto == WP_L2TP || proto == WP_PPP3G) {
 		n = snprintf(args, sizeof(args), "dev %s metric 50000 proto 98", ifname);
 	}
 	else {
@@ -293,7 +292,7 @@ static int mdu_route_add(const char *ip, mdu_route_t *route)
 		}
 		if ((inet_pton(AF_INET, gateway, &addr) == 1) && (addr.s_addr != INADDR_ANY))
 			n = snprintf(args, sizeof(args), "via %s dev %s metric 50000 proto 98", gateway, ifname);
-		else if (get_wanx_proto(sPrefix) == WP_LTE)
+		else if (proto == WP_LTE)
 			n = snprintf(args, sizeof(args), "dev %s metric 50000 proto 98", ifname);
 		else {
 			logmsg(LOG_ERR, "%s: no usable gateway for %s on %s", __FUNCTION__, sPrefix, ifname);
@@ -2729,9 +2728,9 @@ static void save_cookie(void)
 
 int main(int argc, char *argv[])
 {
-	const char *p, *c;
+	const char *p, *c, *wan_opt;
 	char tmp[16];
-	int mwan_num, wan_unit;
+	int mwan_num, wan_unit, unit;
 	unsigned int no_wan_mode = 1;
 
 	g_argc = argc;
@@ -2765,16 +2764,27 @@ int main(int argc, char *argv[])
 	chdir("/var/lib/mdu");
 	eval("rm", "-f", MDU_STOP_FN); /* remove stop file on start */
 
+	wan_opt = get_option("wan");
+	c = get_option("addr");
+
+	if (wan_opt && (*wan_opt != '\0')) {
+		strlcpy(sPrefix, wan_opt, sizeof(sPrefix));
+	}
+	else if (c && (*c == '@')) {
+		unit = atoi(c + 1);
+		if ((unit < 1) || (unit > MWAN_MAX))
+			unit = 1;
+		get_wan_prefix(unit, sPrefix, sizeof(sPrefix));
+	}
+
+	if ((sPrefix[0] != '\0') && (mwan_active_num() > 1)) {
+		snprintf(ifname, sizeof(ifname), "%s", get_wanface(sPrefix));
+		if ((strcmp(ifname, "none") == 0) || (get_wanx_proto(sPrefix) == WP_DISABLED)) /* in some cases */
+			ifname[0] = '\0';
+	}
 
 	/* addr (@...) is present in the config */
-	if (((c = get_option("addr")) != NULL) && *c == '@') {
-		if (nvram_get_int("mwan_num") > 1) {
-			/* via what WAN check external IP? */
-			snprintf(sPrefix, sizeof(sPrefix), (atoi(c + 1) == 1 ? "wan": "wan%s"), c + 1);
-			snprintf(ifname, sizeof(ifname), "%s", get_wanface(sPrefix));
-			if ((strcmp(ifname, "none") == 0) || (get_wanx_proto(sPrefix) == WP_DISABLED)) /* in some cases */
-				ifname[0] = '\0';
-		}
+	if (c && (*c == '@')) {
 		/* check if it's no WAN mode, if so - add custom interface */
 		mwan_num = nvram_get_int("mwan_num");
 		if (mwan_num > MWAN_MAX)
@@ -2790,6 +2800,7 @@ int main(int argc, char *argv[])
 			}
 		}
 		if (no_wan_mode == 1) {
+			mdu_no_wan_mode = 1;
 			logmsg(LOG_DEBUG, "*** %s: checking for no WAN mode - true, using custom interface: %s", __FUNCTION__, nvram_safe_get("ddnsx_custom_if"));
 			snprintf(ifname, sizeof(ifname), "%s", nvram_safe_get("ddnsx_custom_if"));
 		}

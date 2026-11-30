@@ -1176,6 +1176,12 @@ struct nvram_tuple router_defaults[] = {
 	{ "ddnsx2_cktime",		"10"				},
 	{ "ddnsx3_cktime",		"10"				},
 #endif
+	{ "ddnsx0_fodelay",		"0"				},
+	{ "ddnsx1_fodelay",		"0"				},
+#if !defined(TCONFIG_NVRAM_32K) && !defined(TCONFIG_OPTIMIZE_SIZE)
+	{ "ddnsx2_fodelay",		"0"				},
+	{ "ddnsx3_fodelay",		"0"				},
+#endif
 	{ "ddnsx0_opendns",		"0"				},	/* enable opendns as DNS for Dynamic DNS Client 1: bit 0 = WAN0, bit 1 = WAN1, bit 2 = WAN2, bit 3 = WAN3 */
 	{ "ddnsx1_opendns",		"0"				},	/* enable opendns as DNS for Dynamic DNS Client 2: bit 0 = WAN0, bit 1 = WAN1, bit 2 = WAN2, bit 3 = WAN3 */
 #if !defined(TCONFIG_NVRAM_32K) && !defined(TCONFIG_OPTIMIZE_SIZE)

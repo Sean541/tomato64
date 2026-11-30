@@ -45,7 +45,7 @@ void asp_ddnsx(int argc, char **argv)
 
 	web_puts("\nif (typeof nvram === 'undefined' || nvram.length == 0) nvram = { };");
 
-	/* output WAN IP, DNS, and protocol for each WAN interface */
+	/* output WAN IP, DNS, protocol, and weight for each WAN interface */
 	for (i = 1; i <= MWAN_MAX; i++) {
 		snprintf(name, sizeof(name), (i == 1 ? "wan" : "wan%u"), i);
 
@@ -59,7 +59,13 @@ void asp_ddnsx(int argc, char **argv)
 		snprintf(s, sizeof(s), "%s_proto", name);
 		snprintf(varname, sizeof(varname), "nvram.%s_proto", name);
 		web_putj_nvram(varname, nvram_safe_get(s));
+
+		snprintf(s, sizeof(s), "%s_weight", name);
+		snprintf(varname, sizeof(varname), "nvram.%s_weight", name);
+		web_putj_nvram(varname, nvram_safe_get(s));
 	}
+
+	web_putj_nvram("nvram.mwan_num", nvram_safe_get("mwan_num"));
 
 	web_putj_nvram("ddnsx0_ip_get", nvram_safe_get("ddnsx0_ip"));
 	web_putj_nvram("ddnsx1_ip_get", nvram_safe_get("ddnsx1_ip"));

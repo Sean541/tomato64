@@ -642,6 +642,12 @@ static const nvset_t nvset_list[] = {
 	{ "ddnsx2_cktime",		V_RANGE(5, 99999)		},
 	{ "ddnsx3_cktime",		V_RANGE(5, 99999)		},
 #endif
+	{ "ddnsx0_fodelay",		V_RANGE(0, 60)			},
+	{ "ddnsx1_fodelay",		V_RANGE(0, 60)			},
+#if !defined(TCONFIG_NVRAM_32K) && !defined(TCONFIG_OPTIMIZE_SIZE)
+	{ "ddnsx2_fodelay",		V_RANGE(0, 60)			},
+	{ "ddnsx3_fodelay",		V_RANGE(0, 60)			},
+#endif
 	{ "ddnsx0_opendns",		V_RANGE(0, 15)			},	/* enable opendns as DNS for Dynamic DNS Client 1: bit 0 = WAN0, bit 1 = WAN1, bit 2 = WAN2, bit 3 = WAN3 */
 	{ "ddnsx1_opendns",		V_RANGE(0, 15)			},	/* enable opendns as DNS for Dynamic DNS Client 2: bit 0 = WAN0, bit 1 = WAN1, bit 2 = WAN2, bit 3 = WAN3 */
 #if !defined(TCONFIG_NVRAM_32K) && !defined(TCONFIG_OPTIMIZE_SIZE)
