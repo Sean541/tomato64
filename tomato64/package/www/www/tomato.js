@@ -2323,6 +2323,13 @@ function E(e) {
 	return (typeof(e) == 'string') ? document.getElementById(e) : e;
 }
 
+function filePicker(id, name, accept, change) {
+	var update = change || "E('"+id+"-name').textContent = fixFile(this.value) || 'No file chosen'";
+	return '<input type="file" id="'+id+'" name="'+name+'" style="display:none"'+(accept ? ' accept="'+accept+'"' : '')+' onchange="'+update+'">'+
+		'<input type="button" class="file-picker-button" value="Choose File" onclick="E(\''+id+'\').click()">'+
+		(change ? '' : '<span class="file-picker-name" id="'+id+'-name">No file chosen</span>');
+}
+
 function PR(e) {
 	return elem.parentElem(e, 'TR');
 }
@@ -2752,6 +2759,18 @@ function navi() {
 /* TINC-END */
 		]],
 /* VPN-END */
+/* TOMATO64-BEGIN */
+/* DOCKER-BEGIN */
+		['<span class="arrow">›</span> Docker',			'docker', 0, [
+			['Stacks',			'stacks.asp'],
+			['Containers',			'containers.asp'],
+			['Access',			'access.asp'],
+			['Images',			'images.asp'],
+			['Apps',			'apps.asp'],
+			['Settings',			'settings.asp'],
+		]],
+/* DOCKER-END */
+/* TOMATO64-END */
 		null,
 		['<span class="arrow">›</span> Administration',		'admin', 0, [
 			['Admin Access',		'access.asp'],

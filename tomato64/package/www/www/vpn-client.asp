@@ -12,11 +12,11 @@
 <meta http-equiv="content-type" content="text/html;charset=utf-8">
 <meta name="robots" content="noindex,nofollow">
 <title>[<% ident(); %>] OpenVPN: Client</title>
-<link rel="stylesheet" type="text/css" href="tomato.css?rel=<% version(); %>">
+<link rel="stylesheet" type="text/css" href="tomato.css?r=@GIT_HASH@">
 <% css(); %>
 <script src="isup.jsx?_http_id=<% nv(http_id); %>"></script>
-<script src="tomato.js?rel=<% version(); %>"></script>
-<script src="vpn.js?rel=<% version(); %>"></script>
+<script src="tomato.js?r=@GIT_HASH@"></script>
+<script src="vpn.js?r=@GIT_HASH@"></script>
 
 <script>
 
@@ -319,8 +319,7 @@ function verifyFields(focused, quiet) {
 		elem.display(PR('_'+t+'_prio'), rgw > 1);
 		elem.display(E(t+'-tunchk_span'), E('_f_'+t+'_tchk').checked);
 /* TOMATO64-BEGIN */
-		var proto = E('_'+t+'_proto').value;
-		var dco_vis = iface == 'tun' && auth == 'tls' && proto.indexOf('udp') >= 0;
+		var dco_vis = iface == 'tun' && auth == 'tls';
 		elem.display(PR('_f_'+t+'_dco'), dco_vis);
 /* TOMATO64-END */
 
@@ -593,7 +592,7 @@ function init() {
 					{ name: t+'_cn', type: 'text', maxlen: 255, size: 54, value: nvram[t+'_cn'], prefix: '<span id="client_'+t+'_cn">&nbsp;:&nbsp;', suffix: '<\/span>'} ] },
 /* TOMATO64-BEGIN */
 				{ title: 'Data Channel Offload (DCO)', name: 'f_'+t+'_dco', type: 'checkbox', value: nvram[t+'_dco'] != 0,
-					suffix: ' <small>requires TUN, UDP, and AEAD ciphers<\/small>' },
+					suffix: ' <small>requires TUN and AEAD ciphers<\/small>' },
 /* TOMATO64-END */
 				{ title: 'Custom Configuration', name: t+'_custom', type: 'textarea', value: nvram[t+'_custom'] }
 			]);

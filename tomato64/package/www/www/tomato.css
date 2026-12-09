@@ -264,6 +264,10 @@ input[type="number"] {
 	font-size: 11px;
 }
 
+#msg2 {
+	margin-right: 10px;
+}
+
 ul.tabs,
 #tabs {
 	padding: 0;
@@ -431,6 +435,14 @@ table.fields {
 	background: #f7e0e0;
 }
 
+#log-table .odd.pre-ntp {
+	background: rgba(255, 0, 0, 0.06);
+}
+
+#log-table .pre-ntp:hover {
+	background: #f7e0e0;
+}
+
 .tomato-grid input {
 	margin: 0;
 	padding: 0;
@@ -531,6 +543,10 @@ img[id^="spin2"],
 	display: none;
 	vertical-align: middle;
 	margin: 0 4px 0 4px;
+}
+
+#reboot-spinner {
+	margin-left: 10px;
 }
 
 img[id^="eth_"] {
@@ -1188,8 +1204,9 @@ img[id^="barnoise_"] {
 	white-space: nowrap;
 }
 
-.import-file {
-	width: 80%;
+.file-picker-name {
+	margin: 0 8px;
+	word-wrap: break-word;
 }
 
 #qos-cl-grid .x2c {
@@ -2186,37 +2203,19 @@ span.pptpsvg {
 	transform: rotate(90deg);
 }
 
-.afu-file-input {
-	border: none !important;
-	min-width: 0 !important;
-	width: 90px;
-	height: 26px;
-	overflow: hidden;
-	color: transparent;
-	font: inherit;
-	font-size: 0;
-	display: inline-block;
-	vertical-align: middle;
-}
-
 #afu-selected-fname {
 	display: inline;
+/* TOMATO64-BEGIN */
+	vertical-align: middle;
+/* TOMATO64-END */
+}
+
+#afu-selected-fname:not(:empty) {
 /* TOMATO64-REMOVE-BEGIN */
 	margin-right: 8px;
 /* TOMATO64-REMOVE-END */
 /* TOMATO64-BEGIN */
 	margin-left: 8px;
-	vertical-align: middle;
-/* TOMATO64-END */
-
-}
-
-.afu-file-input::file-selector-button {
-	color: ButtonText;
-	font: inherit;
-	font-size: 13px;
-/* TOMATO64-BEGIN */
-	margin: 0;
 /* TOMATO64-END */
 }
 

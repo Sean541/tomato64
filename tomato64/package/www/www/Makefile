@@ -47,8 +47,8 @@ install:
 			-e "/^<!--$$/,/^-->$$/! { s,^\s\+, , }" $$F > $(INSTALLDIR)/www/$$F; \
 	done
 
-# Replace the build-time placeholder after about.asp has been copied/squashed.
-	sed -i $(INSTALLDIR)/www/about.asp -e "s,@GIT_HASH@,$(GIT_HASH),g"
+# Replace the build-time placeholder in all ASP pages after squashing.
+	sed -i $(INSTALLDIR)/www/*.asp -e "s,@GIT_HASH@,$(GIT_HASH),g"
 
 # Remove legacy ARM-only themes from MIPS images
 ifneq ($(TCONFIG_BCMARM),y)
@@ -541,6 +541,11 @@ ifneq ($(TCONFIG_DNSCRYPT),y)
 	sed -i $(INSTALLDIR)/www/about.asp -e "/DNSCRYPT-BEGIN/,/DNSCRYPT-END/d"
 endif
 
+# Only include Control D settings if ctrld is compiled in
+ifneq ($(TCONFIG_CTRLD),y)
+	sed -i $(INSTALLDIR)/www/advanced-dhcpdns.asp -e "/CTRLD-BEGIN/,/CTRLD-END/d"
+endif
+
 # Only include the stubby option if is compiled in
 ifneq ($(TCONFIG_STUBBY),y)
 	sed -i $(INSTALLDIR)/www/advanced-dhcpdns.asp -e "/STUBBY-BEGIN/,/STUBBY-END/d"
@@ -837,6 +842,18 @@ else
 	sed -i $(INSTALLDIR)/www/advanced-firewall.asp -e "/TOMATO64-WED-BEGIN/,/TOMATO64-WED-END/d"
 endif
 
+# Docker page: only where Docker is built (TCONFIG_DOCKER, i.e. not on UBI/NAND targets).
+ifneq ($(TCONFIG_DOCKER),y)
+	rm -f $(INSTALLDIR)/www/docker.asp
+	sed -i $(INSTALLDIR)/www/tomato.js -e "/DOCKER-BEGIN/,/DOCKER-END/d"
+else
+# One page, one name per tab: the Docker menu links docker-<tab>.asp, and the
+# page picks its tab from the name it was loaded as.
+	for t in stacks containers access images apps settings; do \
+		ln -sf docker.asp $(INSTALLDIR)/www/docker-$$t.asp; \
+	done
+endif
+
 # Fans page: only on devices that have a controllable fan (PLATFORM_HAS_FAN).
 ifeq ($(PLATFORM_HAS_FAN),y)
 else
@@ -964,6 +981,7 @@ endif
 		-e "/HFS-BEGIN/d"	-e "/HFS-END/d" \
 		-e "/DNSCRYPT-BEGIN/d"	-e "/DNSCRYPT-END/d" \
 		-e "/STUBBY-BEGIN/d"	-e "/STUBBY-END/d" \
+		-e "/CTRLD-BEGIN/d"	-e "/CTRLD-END/d" \
 		-e "/STUBBYNO-BEGIN/d"	-e "/STUBBYNO-END/d" \
 		-e "/DNSSEC-BEGIN/d"	-e "/DNSSEC-END/d" \
 		-e "/STORSEC-BEGIN/d"	-e "/STORSEC-END/d" \

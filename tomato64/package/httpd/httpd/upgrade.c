@@ -368,9 +368,9 @@ void wo_flash(char *url)
 	int status;
 
 #ifdef TCONFIG_BCMARM
-	char *args[] = { "mtd-write2", upgrade_file, "linux", NULL };
+	char *args[] = { "mtd-write2", upgrade_file, "linux", NULL, NULL };
 #else
-	char *args[] = { "mtd-write", "-w", "-i", upgrade_file, "-d", "linux", NULL };
+	char *args[] = { "mtd-write", "-w", "-i", upgrade_file, "-d", "linux", NULL, NULL };
 #endif
 
 	if (!rboot || !upgrade_file[0]) {
@@ -392,20 +392,29 @@ void wo_flash(char *url)
 	 * networking/storage kept alive for the upload response.
 	 */
 	if (!finalize_upgrade())
-		logmsg(LOG_WARNING, "upgrade-finalize did not complete before timeout; continuing");
+		dbg("upgrade: upgrade-finalize did not complete before timeout; continuing\n");
+
+#ifdef TCONFIG_BCMARM
+	/*
+	 * Let the running firmware writer erase NVRAM after a successful write.
+	 * Avoid exec'ing mtd-erase2 from the rootfs we have just overwritten.
+	 */
+	if (upgrade_reset) {
+		args[3] = args[2];
+		args[2] = args[1];
+		args[1] = "-e";
+	}
+#else
+	/* Keep firmware flashing and NVRAM erase in the same MIPS writer process. */
+	if (upgrade_reset)
+		args[6] = "-e";
+#endif
 
 	sync();
 	unlink("/tmp/.mtd-write");
 	status = _eval(args, ">/tmp/.mtd-write", 0, NULL);
-
-	if ((status == 0) && upgrade_reset) {
-		set_action(ACT_IDLE);
-#ifdef TCONFIG_BCMARM
-		eval("mtd-erase2", "nvram");
-#else
-		eval("mtd-erase", "-d", "nvram");
-#endif
-	}
+	if (status != 0)
+		dbg("upgrade: firmware writer failed (status %d); rebooting\n", status);
 
 	unlink(upgrade_file);
 	upgrade_file[0] = '\0';
@@ -516,6 +525,9 @@ void wi_upgrade(char *url, int len, char *boundary)
 	eval("cp", "/www/reboot.asp", "/www/favicon.ico", "/www/tomatousb_bg.png", "/tmp");
 	eval("cp", "/www/asus-bg.png", "/tmp");
 	copy_css_files();
+#ifdef TOMATO64
+	eval("cp", "/www/spin.svg", "/tmp"); /* inlined by the reboot pages */
+#endif /* TOMATO64 */
 #ifdef TOMATO64_X86_64
 	eval("cp", "/www/reboot-fast.asp", "/tmp");
 #endif /* TOMATO64_X86_64 */
@@ -664,7 +676,12 @@ void wo_flash(char *url)
 		sleep(2);
 
 		if (!finalize_upgrade())
+#if !defined(TOMATO64) || defined(TOMATO64_HAS_UBI_SYSUPGRADE)
 			logmsg(LOG_WARNING, "upgrade-finalize did not complete before timeout; continuing");
+#else
+			/* upgrade-finalize stops syslogd; log to the kernel ring buffer instead */
+			upgrade_kmsg(LOG_WARNING, "upgrade: upgrade-finalize did not complete before timeout; continuing");
+#endif /* !TOMATO64 || TOMATO64_HAS_UBI_SYSUPGRADE */
 
 #ifdef TOMATO64
 #ifndef TOMATO64_HAS_UBI_SYSUPGRADE

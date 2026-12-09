@@ -1,17 +1,20 @@
 From 4355309e0bdfd95e5e20d310770b1397eeaa4612 Mon Sep 17 00:00:00 2001
 From: Jan Engelhardt <jengelh@inai.de>
 Date: Mon, 2 Dec 2019 20:52:04 +0100
-Subject: [PATCH] 2.0.11 to 2.11.2026
+Subject: [PATCH] 2.0.11 to 11.3.2026
 
 ---
- Makefile.am          |   9 +-
- ebtables-legacy.8.in | 477 ++++++++++++++++++++++---------------------
- ebtables-restore.c   |   3 +-
- ebtables-save.in     |  19 +-
- ebtables.c           |   4 +-
- libebtc.c            |  62 +++---
- useful_functions.c   |   5 +-
- 7 files changed, 296 insertions(+), 283 deletions(-)
+ Makefile.am             |   9 +-
+ ebtables-legacy.8.in    | 477 ++++++++++++++++++++--------------------
+ ebtables-restore.c      |   3 +-
+ ebtables-save.in        |  19 +-
+ ebtables.c              |   8 +-
+ ebtablesu.c             |   2 +-
+ extensions/ebt_string.c |   2 +-
+ include/ebtables_u.h    |   2 +-
+ libebtc.c               |  62 +++---
+ useful_functions.c      |   7 +-
+ 10 files changed, 302 insertions(+), 289 deletions(-)
 
 diff --git a/Makefile.am b/Makefile.am
 index b879941..05556d2 100644
@@ -1245,9 +1248,27 @@ index 17924a2..4438050 100644
      unless ($? == 0) { print $table; exit -1 };
      &process_table($table);
 diff --git a/ebtables.c b/ebtables.c
-index f7dfccf..d0d206b 100644
+index f7dfccf..138b3ab 100644
 --- a/ebtables.c
 +++ b/ebtables.c
+@@ -166,7 +166,7 @@ static void merge_target(struct ebt_u_target *t)
+ 
+ /* Be backwards compatible, so don't use '+' in kernel */
+ #define IF_WILDCARD 1
+-static void print_iface(const char *iface)
++static void print_iface(char *iface)
+ {
+ 	char *c;
+ 
+@@ -423,7 +423,7 @@ static void list_rules()
+ 	}
+ }
+ 
+-static int parse_rule_range(const char *argv, int *rule_nr, int *rule_nr_end)
++static int parse_rule_range(char *argv, int *rule_nr, int *rule_nr_end)
+ {
+ 	char *colon = strchr(argv, ':'), *buffer;
+ 
 @@ -1041,6 +1041,8 @@ big_iface_length:
  			strcpy(replace->filename, optarg);
  			break;
@@ -1266,6 +1287,45 @@ index f7dfccf..d0d206b 100644
  				else
  					ebt_print_error2("Target-specific option does not correspond with specified target");
  			}
+diff --git a/ebtablesu.c b/ebtablesu.c
+index 3cee145..b1e0ec3 100644
+--- a/ebtablesu.c
++++ b/ebtablesu.c
+@@ -66,7 +66,7 @@ int main(int argc, char *argv[])
+ 		return -1;
+ 	}
+ 
+-	if ((writefd = open(EBTD_PIPE, O_WRONLY, 0)) == -1) {
++	if ((writefd = open(EBTD_PIPE, O_WRONLY | O_NOFOLLOW, 0)) == -1) {
+ 		fprintf(stderr, "Could not open the pipe, perhaps ebtablesd is "
+ 		        "not running or you don't have write permission (try "
+ 		        "running as root).\n");
+diff --git a/extensions/ebt_string.c b/extensions/ebt_string.c
+index 97fbe19..cbbe103 100644
+--- a/extensions/ebt_string.c
++++ b/extensions/ebt_string.c
+@@ -174,7 +174,7 @@ static int parse(int c, char **argv, int argc, const struct ebt_u_entry *entry,
+ 		break;
+ 	case STRING_ICASE:
+ 		ebt_check_option2(flags, OPT_STRING_ICASE);
+-		if (ebt_check_inverse2(optarg))
++		if (ebt_check_inverse(optarg))
+ 			ebt_print_error2("Unexpected `!' after --string-icase");
+ 		info->u.v1.flags |= XT_STRING_FLAG_IGNORECASE;
+ 		break;
+diff --git a/include/ebtables_u.h b/include/ebtables_u.h
+index 901b282..e788b36 100644
+--- a/include/ebtables_u.h
++++ b/include/ebtables_u.h
+@@ -310,7 +310,7 @@ void ebt_check_option(unsigned int *flags, unsigned int mask);
+ int _ebt_check_inverse(const char option[], int argc, char **argv);
+ void ebt_print_mac(const unsigned char *mac);
+ void ebt_print_mac_and_mask(const unsigned char *mac, const unsigned char *mask);
+-int ebt_get_mac_and_mask(const char *from, unsigned char *to, unsigned char *mask);
++int ebt_get_mac_and_mask(char *from, unsigned char *to, unsigned char *mask);
+ void ebt_parse_ip_address(char *address, uint32_t *addr, uint32_t *msk);
+ char *ebt_mask_to_dotted(uint32_t mask);
+ void ebt_parse_ip6_address(char *address, struct in6_addr *addr,
 diff --git a/libebtc.c b/libebtc.c
 index 2a9ab87..1cc1016 100644
 --- a/libebtc.c
@@ -1430,9 +1490,18 @@ index 2a9ab87..1cc1016 100644
  	t->t->target_size = EBT_ALIGN(t->size);
  	t->init(t->t);
 diff --git a/useful_functions.c b/useful_functions.c
-index 133ae2f..7378fc9 100644
+index 133ae2f..ca23f87 100644
 --- a/useful_functions.c
 +++ b/useful_functions.c
+@@ -99,7 +99,7 @@ struct ethertypeent *parseethertypebynumber(int type)
+ }
+ 
+ /* Put the mac address into 6 (ETH_ALEN) bytes returns 0 on success. */
+-int ebt_get_mac_and_mask(const char *from, unsigned char *to,
++int ebt_get_mac_and_mask(char *from, unsigned char *to,
+   unsigned char *mask)
+ {
+ 	char *p;
 @@ -364,8 +364,9 @@ static struct in6_addr *parse_ip6_mask(char *mask)
  	if (bits != 0) {
  		char *p = (char *)&maskaddr;

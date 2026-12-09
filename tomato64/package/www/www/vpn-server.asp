@@ -12,11 +12,11 @@
 <meta http-equiv="content-type" content="text/html;charset=utf-8">
 <meta name="robots" content="noindex,nofollow">
 <title>[<% ident(); %>] OpenVPN: Server</title>
-<link rel="stylesheet" type="text/css" href="tomato.css?rel=<% version(); %>">
+<link rel="stylesheet" type="text/css" href="tomato.css?r=@GIT_HASH@">
 <% css(); %>
 <script src="isup.jsx?_http_id=<% nv(http_id); %>"></script>
-<script src="tomato.js?rel=<% version(); %>"></script>
-<script src="vpn.js?rel=<% version(); %>"></script>
+<script src="tomato.js?r=@GIT_HASH@"></script>
+<script src="vpn.js?r=@GIT_HASH@"></script>
 
 <script>
 
@@ -670,8 +670,7 @@ function verifyFields(focused, quiet) {
 		elem.display(PR('_'+t+'_ncp_ciphers'), auth == 'tls');
 		elem.display(PR('_'+t+'_cipher'), auth == 'secret');
 /* TOMATO64-BEGIN */
-		var proto = E('_'+t+'_proto').value;
-		var dco_vis = iface == 'tun' && auth == 'tls' && proto.indexOf('udp') >= 0;
+		var dco_vis = iface == 'tun' && auth == 'tls';
 		elem.display(PR('_f_'+t+'_dco'), dco_vis);
 /* TOMATO64-END */
 /* KEYGEN-BEGIN */
@@ -986,7 +985,7 @@ function init() {
 				{ title: 'Enable on Start', name: 'f_'+t+'_eas', type: 'checkbox', value: nvram.vpns_eas.indexOf(''+(i + 1)) >= 0 },
 				{ title: 'Interface Type', name: t+'_if', type: 'select', options: [['tap','TAP'],['tun','TUN']], value: nvram[t+'_if'] },
 					{ title: 'Bridge TAP with', indent: 2, name: t+'_br', type: 'select', options: brOptions, value: nvram[t+'_br'], suffix: ' <small>* default<\/small>' },
-				{ title: 'Protocol', name: t+'_proto', type: 'select', options: [['udp','UDP'],['tcp-server','TCP'],['udp4','UDP4'],['tcp4-server','TCP4'],['udp6','UDP6'],['tcp6-server','TCP6']], value: nvram[t+'_proto'] },
+				{ title: 'Protocol', name: t+'_proto', type: 'select', options: [['udp','UDP (IPv4 + IPv6)'],['tcp-server','TCP (IPv4 + IPv6)'],['udp4','UDP (IPv4 only)'],['tcp4-server','TCP (IPv4 only)'],['udp6','UDP (IPv6 only)'],['tcp6-server','TCP (IPv6 only)']], value: nvram[t+'_proto'] },
 				{ title: 'Port', name: t+'_port', type: 'text', maxlen: 5, size: 10, value: nvram[t+'_port'] },
 				{ title: 'Firewall', name: t+'_firewall', type: 'select', options: [['auto','Automatic'],['external','External Only'],['custom','Custom']], value: nvram[t+'_firewall'] },
 				{ title: 'Authorization Mode', name: t+'_crypt', type: 'select', options: [['tls','TLS'],['secret','Static Key'],['custom','Custom']], value: nvram[t+'_crypt'],
@@ -1034,7 +1033,7 @@ function init() {
 				{ title: '', suffix: '<div class="tomato-grid" id="table_'+t+'_users"><\/div>' },
 /* TOMATO64-BEGIN */
 				{ title: 'Data Channel Offload (DCO)', name: 'f_'+t+'_dco', type: 'checkbox', value: nvram[t+'_dco'] != 0,
-					suffix: ' <small>requires TUN, UDP, and AEAD ciphers<\/small>' },
+					suffix: ' <small>requires TUN and AEAD ciphers<\/small>' },
 /* TOMATO64-END */
 				{ title: 'Custom Configuration', name: t+'_custom', type: 'textarea', value: nvram[t+'_custom'] }
 			);

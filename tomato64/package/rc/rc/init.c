@@ -10607,12 +10607,14 @@ static inline void set_kernel_panic(void)
 
 static inline void set_kernel_memory(void)
 {
+#if !defined(TOMATO64) || defined(TOMATO64_BCM53XX)
 	f_write_string("/proc/sys/vm/overcommit_memory", "2", 0, 0); /* Linux kernel will not overcommit memory */
 #ifdef TCONFIG_BCMARM
 	f_write_string("/proc/sys/vm/overcommit_ratio", "75", 0, 0); /* allow userspace to commit up to 75% of total memory */
 #else
 	f_write_string("/proc/sys/vm/overcommit_ratio", "100", 0, 0); /* allow userspace to commit up to 100% of total memory */
 #endif
+#endif /* !TOMATO64 || TOMATO64_BCM53XX */
 }
 
 static void set_kernel_log_segfault(void)
@@ -10745,6 +10747,10 @@ static void sysinit(void)
 #ifdef TOMATO64
 	/* mac80211/mt76 counters for mt7996app; fails harmlessly without CONFIG_DEBUG_FS */
 	mount("debugfs", "/sys/kernel/debug", "debugfs", 0, NULL);
+#ifdef TCONFIG_DOCKER
+	/* unified cgroup hierarchy for dockerd/containerd (rc/docker.c) */
+	mount("cgroup2", "/sys/fs/cgroup", "cgroup2", MS_NOSUID | MS_NODEV | MS_NOEXEC | MS_RELATIME, "nsdelegate");
+#endif /* TCONFIG_DOCKER */
 	symlink("/proc/self/fd", "/dev/fd");
 	symlink("/proc/self/fd/0", "/dev/stdin");
 	symlink("/proc/self/fd/1", "/dev/stdout");
@@ -11156,6 +11162,9 @@ int init_main(int argc, char *argv[])
 	unsigned int i;
 	int state;
 	sigset_t sigset;
+#ifdef TCONFIG_EA6500V1
+	int first_start = 1;
+#endif
 
 #ifndef TOMATO64
 	/* failsafe? */
@@ -11371,6 +11380,21 @@ int init_main(int argc, char *argv[])
 			/* Finalize LED setup after boot is complete */
 			led_setup_sysfs();
 #endif /* TOMATO64 */
+
+#ifdef TCONFIG_EA6500V1
+			/* Only acknowledge the first startup from the supported NAND slot. */
+			if (first_start) {
+				first_start = 0;
+				if (get_model() == MODEL_EA6500V1 &&
+				    nvram_match("bootpartition", "0") &&
+				    nvram_get_int("partialboots") > 0) {
+					if (!wait_action_idle(10))
+						logmsg(LOG_ERR, "EA6500v1: NVRAM busy, boot not acknowledged");
+					else if (nvram_set("partialboots", "0") != 0 || nvram_commit() != 0)
+						logmsg(LOG_ERR, "EA6500v1: failed to reset partialboots");
+				}
+			}
+#endif
 
 			led(LED_DIAG, LED_OFF);
 
