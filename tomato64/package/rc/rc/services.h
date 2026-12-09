@@ -101,9 +101,9 @@
 #define SVCOP_NET		(SVCOP_SPECIAL | 0x22)
 #define SVCOP_UPGRADE		(SVCOP_SPECIAL | 0x23)
 #define SVCOP_UPGRADE_FINALIZE	(SVCOP_SPECIAL | 0x24)
-#define SVCOP_NVME		(SVCOP_SPECIAL | 0x25)
+#define SVCOP_NVME		(SVCOP_SPECIAL | 0x40)
 #ifdef TCONFIG_CTRLD
-#define SVCOP_CTRLD		(SVCOP_SPECIAL | 0x25)
+#define SVCOP_CTRLD		(SVCOP_SPECIAL | 0x26)
 #endif
 
 #define SVC_OP(_stop, _start)	{ _stop, _start }
