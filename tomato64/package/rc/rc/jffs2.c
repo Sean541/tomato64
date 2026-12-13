@@ -189,8 +189,12 @@ void stop_jffs2(void)
 	}
 
 	notice_set("jffs", "Stopped");
-	if (umount("/jffs"))
-		umount2("/jffs", MNT_DETACH);
+	if (umount("/jffs")) {
+		if ((check_action() == ACT_REBOOT) || nvram_get_int("g_reboot") || nvram_get_int("g_upgrade"))
+			eval("mount", "-o", "remount,ro", "/jffs");
+		else
+			umount2("/jffs", MNT_DETACH);
+	}
 	else
 		modprobe_r(JFFS_NAME);
 }

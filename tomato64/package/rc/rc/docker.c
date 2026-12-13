@@ -417,8 +417,15 @@ static void umount_internal(void)
 		return;
 
 	if (umount(DOCKER_MNT) != 0) {
-		logmsg(LOG_WARNING, "docker: %s is busy, detaching it", DOCKER_MNT);
-		umount2(DOCKER_MNT, MNT_DETACH);
+		if ((check_action() == ACT_REBOOT) || nvram_get_int("g_reboot") || nvram_get_int("g_upgrade")) {
+			/* During shutdown or upgrade, remount ro instead of lazy detaching */
+			logmsg(LOG_WARNING, "docker: %s is busy, remounting read-only", DOCKER_MNT);
+			eval("mount", "-o", "remount,ro", DOCKER_MNT);
+		}
+		else {
+			logmsg(LOG_WARNING, "docker: %s is busy, detaching it", DOCKER_MNT);
+			umount2(DOCKER_MNT, MNT_DETACH);
+		}
 	}
 	we_mounted = 0;
 }

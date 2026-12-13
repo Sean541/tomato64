@@ -11526,6 +11526,14 @@ int fastreboot_main(int argc, char *argv[])
 		unlink("/var/log/messages.0");
 		sync();
 
+		/* Terminate remaining user processes so storage mounts can unmount/remount cleanly */
+		kill(-1, SIGTERM);
+		usleep(1500000);
+		sync();
+		kill(-1, SIGKILL);
+		usleep(500000);
+		sync();
+
 		/* Flush page cache and trigger kernel emergency read-only remount via SysRq before /proc is unmounted */
 		f_write("/proc/sys/kernel/sysrq", "1", 1, 0, 0);
 		f_write("/proc/sysrq-trigger", "s", 1, 0, 0); /* sync */

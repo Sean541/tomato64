@@ -22,6 +22,7 @@
 #include <sys/reboot.h>
 #ifdef TOMATO64
 #include <dirent.h>
+#include <sys/mount.h>
 #endif /* TOMATO64 */
 
 /* Maximum firmware image size: 64MB. Rejects absurdly large uploads
@@ -699,8 +700,29 @@ void wo_flash(char *url)
 		}
 #endif /* !TOMATO64_HAS_UBI_SYSUPGRADE */
 
+		/* Terminate remaining user processes so storage mounts can unmount/remount cleanly */
 		sync();
+		kill(-1, SIGTERM);
+		usleep(1500000);
+		sync();
+		kill(-1, SIGKILL);
+		usleep(500000);
+		sync();
+
+		/* Flush page cache and trigger kernel emergency read-only remount via SysRq before /proc is unmounted */
+		f_write("/proc/sys/kernel/sysrq", "1", 1, 0, 0);
+		f_write("/proc/sysrq-trigger", "s", 1, 0, 0); /* sync */
+		f_write("/proc/sysrq-trigger", "u", 1, 0, 0); /* emergency remount-ro (SB_FORCE) */
+		usleep(150000); /* allow kernel do_emergency_remount workqueue to finish */
+
 		system("/bin/umount -a -d -r");
+
+		/* Final direct kernel barrier: ensure rootfs is remounted read-only without subshells */
+		if (mount(NULL, "/", NULL, MS_REMOUNT | MS_RDONLY, NULL) != 0) {
+			sync();
+			mount(NULL, "/", NULL, MS_REMOUNT | MS_RDONLY, NULL);
+		}
+		sync();
 #endif /* TOMATO64 */
 #ifdef TOMATO64_X86_64
 		if (fastreboot) {

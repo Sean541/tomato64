@@ -3115,8 +3115,18 @@ static int svc_exec_simple(const struct svc_entry *svc, const char *service, int
 #ifdef TCONFIG_TOR
 				stop_tor();
 #endif
-				killall("rstats", SIGTERM);
-				killall("cstats", SIGTERM);
+				stop_rstats();
+				stop_cstats();
+#ifdef TOMATO64
+				stop_quotas();
+#ifdef TCONFIG_DOCKER
+				stop_docker();
+#endif /* TCONFIG_DOCKER */
+#endif /* TOMATO64 */
+#ifdef TCONFIG_SDHC
+				stop_mmc();
+#endif
+				stop_cifs();
 #ifndef TOMATO64
 				killall("buttons", SIGTERM);
 #endif /* TOMATO64 */
@@ -3159,6 +3169,9 @@ static int svc_exec_simple(const struct svc_entry *svc, const char *service, int
 				remove_conntrack();
 				stop_syslog();
 				sleep(1);
+#ifdef TOMATO64
+				stop_zram();
+#endif /* TOMATO64 */
 #ifdef TCONFIG_USB
 				remove_storage_main(1);
 				stop_usb();
@@ -3196,6 +3209,9 @@ static int svc_exec_simple(const struct svc_entry *svc, const char *service, int
 
 				stop_syslog();
 				sleep(1);
+#ifdef TOMATO64
+				stop_zram();
+#endif /* TOMATO64 */
 				sync();
 
 #ifdef TCONFIG_USB
