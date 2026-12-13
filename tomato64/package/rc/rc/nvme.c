@@ -591,6 +591,11 @@ int nvme_main(int argc, char *argv[])
 			}
 			endmntent(fp);
 			for (i = dcount - 1; i >= 0; i--) {
+#ifdef TOMATO64
+#ifdef TCONFIG_DOCKER
+				docker_storage_leaving(dirs[i]);
+#endif /* TCONFIG_DOCKER */
+#endif /* TOMATO64 */
 				if ((umount(dirs[i]) != 0) && (umount2(dirs[i], MNT_FORCE) != 0)) {
 					if ((check_action() == ACT_REBOOT) || nvram_get_int("g_reboot") || nvram_get_int("g_upgrade")) {
 						/* During shutdown or upgrade, remount ro instead of lazy detaching */
