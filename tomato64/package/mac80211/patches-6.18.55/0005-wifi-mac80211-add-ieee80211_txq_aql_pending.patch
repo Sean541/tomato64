@@ -1,0 +1,68 @@
+From: Felix Fietkau <nbd@nbd.name>
+Date: Fri, 24 Jul 2026 11:54:29 +0000
+Subject: [PATCH] wifi: mac80211: add ieee80211_txq_aql_pending()
+
+[ Upstream commit 9a197e71eb7b45860e37a9f3bdf61a843781ae12 ]
+
+Add a function to allow drivers to query the pending AQL airtime
+for a given txq, for both unicast and broadcast.
+This will be used for mt76 to limit buffering in AP mode for power-save
+stations.
+
+Adapted for backports-6.18.55 (uses aql_bc_pending_airtime).
+
+Signed-off-by: Felix Fietkau <nbd@nbd.name>
+Link: https://patch.msgid.link/20260724115429.3921457-4-nbd@nbd.name
+Signed-off-by: Johannes Berg <johannes.berg@intel.com>
+---
+ include/net/mac80211.h | 11 +++++++++++
+ net/mac80211/tx.c      | 18 ++++++++++++++++++
+ 2 files changed, 29 insertions(+)
+
+--- a/include/net/mac80211.h
++++ b/include/net/mac80211.h
+@@ -6634,6 +6634,17 @@ void ieee80211_sta_register_airtime(stru
+ bool
+ ieee80211_txq_airtime_check(struct ieee80211_hw *hw, struct ieee80211_txq *txq);
+ 
++/**
++ * ieee80211_txq_aql_pending - get pending AQL airtime for a txq
++ *
++ * @hw: pointer obtained from ieee80211_alloc_hw()
++ * @txq: pointer obtained from station or virtual interface
++ *
++ * Return: pending airtime (in usec) for the given txq.
++ */
++u32 ieee80211_txq_aql_pending(struct ieee80211_hw *hw,
++			      struct ieee80211_txq *txq);
++
+ /**
+  * ieee80211_iter_keys - iterate keys programmed into the device
+  * @hw: pointer obtained from ieee80211_alloc_hw()
+--- a/net/mac80211/tx.c
++++ b/net/mac80211/tx.c
+@@ -4228,6 +4228,24 @@ bool ieee80211_txq_airtime_check(struct
+ }
+ EXPORT_SYMBOL(ieee80211_txq_airtime_check);
+ 
++u32 ieee80211_txq_aql_pending(struct ieee80211_hw *hw,
++			      struct ieee80211_txq *txq)
++{
++	struct ieee80211_local *local = hw_to_local(hw);
++	struct sta_info *sta;
++
++	if (unlikely(txq->tid == IEEE80211_NUM_TIDS))
++		return 0;
++
++	if (!txq->sta)
++		return atomic_read(&local->aql_bc_pending_airtime);
++
++	sta = container_of(txq->sta, struct sta_info, sta);
++
++	return atomic_read(&sta->airtime[txq->ac].aql_tx_pending);
++}
++EXPORT_SYMBOL(ieee80211_txq_aql_pending);
++
+ static bool
+ ieee80211_txq_schedule_airtime_check(struct ieee80211_local *local, u8 ac)
+ {
