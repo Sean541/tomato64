@@ -1,0 +1,37 @@
+From: Alexander Goodkind <alex@goodkind.io>
+Date: Thu, 29 Oct 2026 18:05:17 -0700
+Subject: [PATCH] net: ethernet: mediatek: preserve sibling PPE bindings
+
+[ Upstream commit 34cc22a9ce6ae0228dcd09a57df23aea62e22b04 ]
+
+__mtk_ppe_check_skb() clears entry->hash for flows bound to other
+hardware slots in the same software hash bucket. mtk_flow_offload_stats()
+then skips their hardware counter updates. L2 cleanup also frees sibling
+subflows without invalidating their hardware rules.
+
+Restrict cleanup to entries assigned to the inspected hardware slot
+(entry->hash == hash), adapted for 6.12.112 where __mtk_foe_entry_clear()
+handles both normal and L2_SUBFLOW entries.
+
+Fixes: c4f033d9e03e ("net: ethernet: mtk_eth_soc: rework hardware flow table management")
+Fixes: 33fc42de3327 ("net: ethernet: mtk_eth_soc: support creating mac address based offload entries")
+Link: https://github.com/openwrt/openwrt/pull/26107
+Signed-off-by: Alexander Goodkind <alex@goodkind.io>
+Reviewed-by: Simon Horman <horms@kernel.org>
+Link: https://patch.msgid.link/20261030010517.45639-1-alex@goodkind.io
+Signed-off-by: Paolo Abeni <pabeni@redhat.com>
+---
+ drivers/net/ethernet/mediatek/mtk_ppe.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+--- a/drivers/net/ethernet/mediatek/mtk_ppe.c
++++ b/drivers/net/ethernet/mediatek/mtk_ppe.c
+@@ -805,7 +805,7 @@ void __mtk_ppe_check_skb(struct mtk_ppe *ppe, struct sk_buff *skb, u16 hash)
+ 	hlist_for_each_entry_safe(entry, n, head, list) {
+ 		if (found ||
+ 		    !mtk_flow_entry_match(ppe->eth, entry, &foe, entry_len)) {
+-			if (entry->hash != 0xffff)
++			if (entry->hash == hash)
+ 				__mtk_foe_entry_clear(ppe, entry, false);
+ 			continue;
+ 		}
