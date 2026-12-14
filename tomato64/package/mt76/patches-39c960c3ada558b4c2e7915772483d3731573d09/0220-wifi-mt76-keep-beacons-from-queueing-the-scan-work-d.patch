@@ -1,0 +1,42 @@
+From: Felix Fietkau <nbd@nbd.name>
+Date: Wed, 7 Oct 2026 11:24:26 +0000
+Subject: [PATCH] wifi: mt76: keep beacons from queueing the scan work during an abort
+
+[ Upstream commit 49701802948a ]
+
+mt76_abort_scan() clears beacon_wait and then cancels the scan work. A
+scan work that runs at that time can set beacon_wait again when it
+moves to a NO_IR or radar channel. After the cancel, a beacon on that
+channel makes mt76_scan_rx_beacon() queue the work again. The work then
+runs without dev->mutex while mt76_scan_complete() removes the scan
+link, so mt76_scan_send_probe() can use the removed link. Reachable via
+mac80211 cancel_hw_scan, chanctx changes, interface removal and the
+mt7996 reset work.
+
+Disable the scan work instead of cancelling it, so that no beacon
+can queue it until the abort completes the scan. Enable it again
+with dev->mutex held, so that a scan that mt76_hw_scan() starts after
+the abort can always queue its work.
+
+Fixes: 360552c8592d ("wifi: mt76: support upgrading passive scans to active")
+Link: https://patch.msgid.link/20261007112419.1277594-9-nbd@nbd.name
+Signed-off-by: Felix Fietkau <nbd@nbd.name>
+---
+ scan.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+--- a/scan.c
++++ b/scan.c
+@@ -48,10 +48,11 @@ void mt76_abort_scan(struct mt76_dev *dev)
+ 	dev->scan.beacon_wait = false;
+ 	spin_unlock_bh(&dev->scan_lock);
+ 
+-	cancel_delayed_work_sync(&dev->scan_work);
++	disable_delayed_work_sync(&dev->scan_work);
+ 
+ 	mutex_lock(&dev->mutex);
+ 	mt76_scan_complete(dev, true);
++	enable_delayed_work(&dev->scan_work);
+ 	mutex_unlock(&dev->mutex);
+ }
+ EXPORT_SYMBOL_GPL(mt76_abort_scan);
