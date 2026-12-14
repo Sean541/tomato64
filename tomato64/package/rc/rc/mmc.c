@@ -77,7 +77,7 @@ void start_mmc(void)
 
 void stop_mmc(void)
 {
-	if (!wait_action_idle(10)) return;
+	if ((check_action() != ACT_REBOOT) && (check_action() != ACT_WEB_UPGRADE) && !wait_action_idle(10)) return;
 	eval(nvram_safe_get("mmc_exec_umount"));
 	notice_set("mmc", "");
 	eval("/bin/sync");

@@ -787,7 +787,7 @@ void start_zram(void)
 
 void stop_zram(void)
 {
-	xstart("/sbin/zram", "stop");
+	eval("/sbin/zram", "stop");
 }
 
 void start_cpufreq(void)

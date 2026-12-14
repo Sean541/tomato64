@@ -1485,7 +1485,7 @@ void docker_storage_leaving(const char *mnt_dir)
 	if (f_read_string(DS_ROOT, root, sizeof(root)) <= 0)
 		return;
 
-	if ((strncmp(root, mnt_dir, len) != 0) || (root[len] != '/'))
+	if ((strncmp(root, mnt_dir, len) != 0) || (root[len] != '/' && root[len] != '\0'))
 		return;
 
 	logmsg(LOG_INFO, "docker: %s is being unmounted, stopping Docker on it", mnt_dir);

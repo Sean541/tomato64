@@ -73,7 +73,7 @@ if [ "$MEM_TOTAL" -lt 200000 ]; then
 
 	echo "image flashed - rebooting"
 	# Reboot detached + delayed so httpd can return the reboot page first.
-	(sleep 3; sync; [ -w /proc/sys/kernel/sysrq ] && echo 1 > /proc/sys/kernel/sysrq; [ -w /proc/sysrq-trigger ] && { echo s > /proc/sysrq-trigger; echo u > /proc/sysrq-trigger; sleep 1; }; sync; reboot -f) >/dev/null 2>&1 &
+	(sleep 3; sync; reboot -f) >/dev/null 2>&1 &
 	exit 0
 fi
 

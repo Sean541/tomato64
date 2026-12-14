@@ -15,16 +15,11 @@ indicate_upgrade() { :; }
 # emergency_restart() directly, with /dev/watchdog as the last resort.
 _t64_reboot() {
 	sync
-	# Enable SysRq and force sync + read-only remount BEFORE reboot -f so
-	# any busy storage mounts are cleanly flushed. Keep /proc mounted until
-	# after sysrq-b in case reboot -f stalls in the restart-handler loop.
+	# Enable + arm sysrq-b BEFORE umount -a (which would unmount /proc and
+	# leave us with nowhere to write sysrq-trigger). reboot -f tries the
+	# normal restart path; if its registered handlers stall, sysrq-b's
+	# emergency_restart() takes over.
 	[ -w /proc/sys/kernel/sysrq ] && echo 1 > /proc/sys/kernel/sysrq
-	if [ -w /proc/sysrq-trigger ]; then
-		echo s > /proc/sysrq-trigger
-		echo u > /proc/sysrq-trigger
-		sleep 1
-	fi
-	sync
 	reboot -f 2>/dev/null
 	sleep 3
 	[ -w /proc/sysrq-trigger ] && echo b > /proc/sysrq-trigger
