@@ -1,0 +1,104 @@
+#!/bin/sh
+#
+# tomato64-sysupgrade-ext4 - Detached launcher for the OpenWrt stage2 RAM-pivot
+# sysupgrade flow on ext4/block Tomato64 targets. Invoked by /sbin/upgrade
+# (upgrade_ext4) via setsid so stage2's kill_remaining skips us while killing httpd.
+#
+# $1 = env file path written by upgrade_ext4 (/tmp/tomato64-upgrade.env)
+
+ENV_FILE="${1:-/tmp/tomato64-upgrade.env}"
+
+. /usr/sbin/nvram_ops
+
+log() {
+	echo "tomato64-sysupgrade-ext4: $*" > /dev/console 2>/dev/null
+	echo "tomato64-sysupgrade-ext4: $*"
+}
+
+abort_clean() {
+	log "ERROR: $*"
+	rm -f "$ENV_FILE"
+	if [ "$IMG" = "/tmp/tomato64-sysupgrade.tzst" ]; then
+		rm -f "$IMG"
+	fi
+	nvram set g_upgrade=0 2>/dev/null
+	exit 1
+}
+
+if [ ! -r "$ENV_FILE" ]; then
+	log "ERROR: missing upgrade env '$ENV_FILE' - aborting, system untouched"
+	exit 1
+fi
+. "$ENV_FILE"
+
+# Wait for /sbin/upgrade to exit so we reparent to pid 1 and httpd can
+# finish delivering reboot.asp / reboot-fast.asp before teardown.
+sleep 3
+
+if [ -z "$IMG" ] || [ ! -s "$IMG" ] || [ -z "$ROOT_DEV" ] || [ -z "$ROOT_BDEV" ]; then
+	abort_clean "incomplete upgrade state (IMG='$IMG' ROOT_DEV='$ROOT_DEV') - aborting"
+fi
+
+# When started from CLI instead of httpd, commit pending NVRAM changes first
+# (never clearing g_upgrade once set), then stop services/Docker/USB/NVMe/zram.
+if [ "$(NG "g_upgrade")" != "1" ]; then
+	nvram commit
+	nvram set g_upgrade=1
+	log "running service upgrade teardown"
+	service upgrade start >/dev/null 2>&1
+	i=0
+	while [ "$i" -lt 15 ]; do
+		[ -z "$(NG "action_service")" ] && break
+		sleep 1
+		i=$((i + 1))
+	done
+else
+	log "supervisor respawn disabled (g_upgrade=1)"
+fi
+
+# Drop swap, loop devices, Docker/CIFS/USB/opt/jffs sub-mounts, and separate /nvram
+# mount before stage2 pivots (platform_pre_upgrade re-runs after kill_remaining).
+swapoff -a 2>/dev/null
+command -v losetup >/dev/null 2>&1 && losetup -D 2>/dev/null
+sync
+
+awk '
+	$2 ~ /^\/(var\/lib\/docker|tmp\/mnt\/|mnt\/|cifs[12]($|\/)|opt($|\/)|nvram($|\/)|jffs($|\/))/ {
+		print length($2), $2
+	}
+' /proc/mounts | sort -rn | cut -d' ' -f2- | while IFS= read -r mp; do
+	[ -n "$mp" ] || continue
+	umount "$mp" 2>/dev/null || log "WARNING: initial umount failed on $mp"
+done
+sync
+
+# Re-exec pid1 (rc) into the static stub in tmpfs so its binaries and shared
+# libraries on / are unmapped, allowing /mnt (old /) to unmount cleanly.
+STUB_SRC=/sbin/tomato64-init-stub
+STUB_DST=/tmp/tomato64-init-stub
+if [ ! -x "$STUB_SRC" ]; then
+	abort_clean "$STUB_SRC missing - cannot release pid1 mmaps; aborting"
+fi
+cp "$STUB_SRC" "$STUB_DST" && chmod 0755 "$STUB_DST"
+
+log "signalling pid1 (rc) to re-exec into $STUB_DST"
+kill -23 1 2>/dev/null
+i=0
+while [ "$i" -lt 10 ]; do
+	[ "$(readlink /proc/1/exe 2>/dev/null)" = "$STUB_DST" ] && break
+	sleep 1
+	i=$((i + 1))
+done
+if [ "$(readlink /proc/1/exe 2>/dev/null)" = "$STUB_DST" ]; then
+	log "pid1 re-exec confirmed - rootfs mmaps released"
+else
+	abort_clean "pid1 did not re-exec (/proc/1/exe still '$(readlink /proc/1/exe 2>/dev/null)'); aborting"
+fi
+
+export T64_UPGRADE_ENV="$ENV_FILE"
+
+cd / || abort_clean "failed to chdir / before stage2"
+log "handing off to OpenWrt stage2 (RAM pivot + offline ext4 flash)"
+exec /lib/upgrade/stage2 "$IMG" /lib/upgrade/do_stage2
+
+abort_clean "failed to exec /lib/upgrade/stage2"

@@ -18,11 +18,21 @@
  */
 
 #include <signal.h>
+#include <string.h>
+#include <sys/reboot.h>
 #include <unistd.h>
 
-int main(void)
+int main(int argc, char **argv)
 {
 	sigset_t empty;
+
+	/* Invoked by _t64_reboot() inside stage2's RAM_ROOT when BusyBox lacks
+	 * the reboot applet and /sbin/reboot -> rc cannot signal this stub. */
+	if (argc > 1 && strcmp(argv[1], "reboot") == 0) {
+		sync();
+		return reboot(RB_AUTOBOOT);
+	}
+
 	sigemptyset(&empty);
 	for (;;)
 		sigsuspend(&empty);

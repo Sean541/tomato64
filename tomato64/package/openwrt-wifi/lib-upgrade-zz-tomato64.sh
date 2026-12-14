@@ -9,17 +9,21 @@ indicate_upgrade() { :; }
 
 # Reliable + quiet reboot. OpenWrt's stock flow falls through from
 # nand_do_upgrade_success to nand_do_upgrade_failed (echoing "sysupgrade
-# failed" after success), and `reboot -f` on this board often stalls in
-# the kernel restart-handler loop. We exit after rebooting (suppressing
-# the cascade) and trigger sysrq-b as a fallback that calls
-# emergency_restart() directly, with /dev/watchdog as the last resort.
+# failed" after success), and BusyBox on Tomato64 lacks the reboot applet
+# (while /sbin/reboot -> rc only signals pid1, which is tomato64-init-stub).
+# We invoke optional x86_64 kexec, then static `/tmp/tomato64-init-stub reboot`
+# (RB_AUTOBOOT), then sysrq-b BEFORE `umount -a` (which unmounts /proc), and
+# /dev/watchdog as the last resort. Never use sysrq-u (SB_FORCE).
 _t64_reboot() {
 	sync
-	# Enable + arm sysrq-b BEFORE umount -a (which would unmount /proc and
-	# leave us with nowhere to write sysrq-trigger). reboot -f tries the
-	# normal restart path; if its registered handlers stall, sysrq-b's
-	# emergency_restart() takes over.
+	if [ -f /tmp/.t64_kexec_loaded ] && command -v kexec >/dev/null 2>&1; then
+		kexec -e 2>/dev/null
+		sleep 2
+	fi
 	[ -w /proc/sys/kernel/sysrq ] && echo 1 > /proc/sys/kernel/sysrq
+	if [ -x /tmp/tomato64-init-stub ]; then
+		/tmp/tomato64-init-stub reboot 2>/dev/null
+	fi
 	reboot -f 2>/dev/null
 	sleep 3
 	[ -w /proc/sysrq-trigger ] && echo b > /proc/sysrq-trigger
@@ -27,6 +31,12 @@ _t64_reboot() {
 	umount -a 2>/dev/null
 	[ -e /dev/watchdog ] && exec 9> /dev/watchdog
 	while :; do sleep 60; done
+}
+
+# Ext4-safe post-pivot abort handler (does NOT invoke Broadcom mtd fallback).
+_t64_ext4_die() {
+	echo "$*"
+	_t64_reboot
 }
 
 # Full original TRX being flashed, set at platform_do_upgrade_nand_trx entry so

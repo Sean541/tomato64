@@ -126,6 +126,17 @@ void nvram_format_compat(void)
 	}
 #endif /* TCONFIG_OPENVPN */
 
+#ifdef TOMATO64_EXT4_SYSUPGRADE
+	/* One-time opt-in migration: switches existing NVRAM configs from saved
+	 * upgrade_legacy=1 to stage2 (0) once and commits immediately, while
+	 * preserving future manual overrides. */
+	if (!nvram_get("upgrade_stage2_init")) {
+		nvram_set("upgrade_stage2_init", "1");
+		nvram_set("upgrade_legacy", "0");
+		need_commit = 1;
+	}
+#endif /* TOMATO64_EXT4_SYSUPGRADE */
+
 	if (need_commit) {
 		fprintf(stderr, "NVRAM migration: renamed legacy variables\n");
 		nvram_commit();

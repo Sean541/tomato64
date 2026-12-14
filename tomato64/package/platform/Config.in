@@ -41,6 +41,12 @@ config BR2_PACKAGE_PLATFORM_HAS_MT7996APP
 config BR2_PACKAGE_PLATFORM_HAS_UBI_SYSUPGRADE
 	bool
 
+# Ext4/block device defaulting to the OpenWrt stage2 RAM-pivot sysupgrade
+# flow (upgrade_legacy=0). Opt in per model via defconfig.
+config BR2_PACKAGE_PLATFORM_EXT4_SYSUPGRADE
+	bool "Default to stage2 RAM-pivot ext4 sysupgrade"
+	depends on !BR2_PACKAGE_PLATFORM_HAS_UBI_SYSUPGRADE
+
 # Board has no USB host port: kernel USB is off, so USB-only drivers and
 # tools (USB Wi-Fi dongles, storage) are not built
 config BR2_PACKAGE_PLATFORM_NO_USB

@@ -2441,6 +2441,11 @@ struct nvram_tuple router_defaults[] = {
 	{ "docker_expose",		""				},	/* on<owner<proto<hport<from<src<desc>... who may reach a published port */
 	{ "docker_expose_def",		"br0"				},	/* "from" list for a published port with no rule */
 #endif /* TCONFIG_DOCKER */
+#ifdef TOMATO64_EXT4_SYSUPGRADE
+	{ "upgrade_legacy",		"0"				},
+#else
+	{ "upgrade_legacy",		"1"				},
+#endif /* TOMATO64_EXT4_SYSUPGRADE */
 #endif /* TOMATO64 */
 	{ NULL, NULL }
 };

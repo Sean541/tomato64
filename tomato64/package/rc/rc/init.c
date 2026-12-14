@@ -576,11 +576,10 @@ static void handle_reap(int sig)
 	raise(SIGALRM);
 }
 
-#ifdef TOMATO64_HAS_UBI_SYSUPGRADE
+#ifdef TOMATO64
 /* Sysupgrade re-exec hook: execve pid1 into the static stub in tmpfs to
- * drop its /romfs mmaps so nand_upgrade_prepare_ubi can free the rootfs
- * ubiblock. Triggered by SIGURG from /sbin/tomato64-sysupgrade(-bcm53xx)
- * on every HAS_UBI_SYSUPGRADE device. */
+ * drop its /romfs or / mmaps so stage2 can unmount the rootfs block or
+ * ubiblock. Triggered by SIGURG from /sbin/tomato64-sysupgrade*. */
 static void handle_tomato64_reexec(int sig)
 {
 	static const char *path = "/tmp/tomato64-init-stub";
@@ -593,7 +592,7 @@ static void handle_tomato64_reexec(int sig)
 
 	execve(path, new_argv, new_envp);
 }
-#endif /* TOMATO64_HAS_UBI_SYSUPGRADE */
+#endif /* TOMATO64 */
 
 static int check_nv(const char *name, const char *value)
 {
@@ -11013,12 +11012,12 @@ static void sysinit(void)
 	}
 	signal(SIGCHLD, handle_reap);
 
-#ifdef TOMATO64_HAS_UBI_SYSUPGRADE
+#ifdef TOMATO64
 	/* Sysupgrade re-exec hook (see handle_tomato64_reexec). SIGURG is
 	 * unused by rc and not in initsigs; SIGRTMIN would be silently
 	 * swallowed by musl (it reserves signals 32-34 internally). */
 	signal(SIGURG, handle_tomato64_reexec);
-#endif /* TOMATO64_HAS_UBI_SYSUPGRADE */
+#endif /* TOMATO64 */
 
 	/* ctf must be loaded prior to any other modules */
 	if (nvram_invmatch("ctf_disable", "1"))

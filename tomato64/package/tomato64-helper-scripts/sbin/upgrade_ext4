@@ -1,0 +1,474 @@
+#!/bin/sh
+#
+# Ext4 / block-device sysupgrade glue (installed as /sbin/upgrade on non-UBI
+# Tomato64 targets). Dual-path dispatcher + pre-flight resource validator:
+#   - When --legacy is passed or nvram upgrade_legacy=1, execs /sbin/upgrade.legacy
+#     for the legacy in-place rootfs extraction flow.
+#   - Otherwise validates RAM, /tmp tmpfs headroom, archive integrity, net-new
+#     rootfs bytes/inodes, and model kernel/boot partition capacity BEFORE
+#     pivoting to RAM via /sbin/tomato64-sysupgrade-ext4 -> stage2.
+#
+# Usage (from httpd wi_upgrade or CLI):
+#   /sbin/upgrade [--legacy] <archive_or_fifo> [reset=0|1] [fastreboot=0|1]
+
+. /usr/sbin/nvram_ops
+
+if [ "$1" = "--legacy" ]; then
+	shift
+	exec /sbin/upgrade.legacy "$@"
+fi
+
+if [ "$(NG "upgrade_legacy")" = "1" ]; then
+	exec /sbin/upgrade.legacy "$@"
+fi
+
+ARCHIVE="$1"
+RESET="${2:-0}"
+FASTREBOOT="${3:-0}"
+STAGED_IMG="/tmp/tomato64-sysupgrade.tzst"
+ENV_FILE="/tmp/tomato64-upgrade.env"
+IMG=""
+CLEANUP_IMG=0
+FIFO_OPENED=0
+
+TMP_MIN_FREE=$((64 * 1024 * 1024))
+FIFO_MIN_TMP=$((16 * 1024 * 1024))
+MEM_MIN_AVAIL=$((96 * 1024 * 1024))
+ROOT_MIN_RESERVE=$((64 * 1024 * 1024))
+ROOT_MIN_INODES=2048
+BOOT_MIN_RESERVE=$((2 * 1024 * 1024))
+
+TMP_DISK_STATS=""
+TMP_STREAM_ERR=""
+TMP_ZSTD_RC=""
+TMP_TAR_LIST=""
+
+cleanup_temps() {
+	rm -f "$TMP_DISK_STATS" "$TMP_STREAM_ERR" "$TMP_ZSTD_RC" "$TMP_TAR_LIST"
+}
+
+fail() {
+	echo "error: $*"
+	if [ -p "$ARCHIVE" ] && [ "$FIFO_OPENED" = "0" ]; then
+		FIFO_OPENED=1
+		dd if="$ARCHIVE" of=/dev/null bs=1 count=0 2>/dev/null
+	fi
+	cleanup_temps
+	if [ "$CLEANUP_IMG" = "1" ] && [ -n "$IMG" ]; then
+		rm -f "$IMG"
+	fi
+	rm -f "$ENV_FILE"
+	exit 1
+}
+
+if [ -z "$ARCHIVE" ]; then
+	echo "missing .tzst file argument"
+	exit 1
+fi
+
+MODEL="$(NG "t_model_name")"
+KERN_MODE=""
+KERN_FILE=""
+KERN_PART_NUM=""
+KERN_DEST_NAME=""
+NVRAM_MODE="in_root"
+
+case "$MODEL" in
+	"Banana Pi BPI-R3")
+		KERN_MODE="raw_dd"
+		KERN_FILE="/boot/tomato64-bananapi_bpi-r3-sysupgrade.itb"
+		KERN_PART_NUM="5"
+		;;
+	"Banana Pi BPI-R3 Mini")
+		KERN_MODE="raw_dd"
+		KERN_FILE="/boot/tomato64-bpi-r3-mini-sysupgrade.itb"
+		KERN_PART_NUM="4"
+		;;
+	"GL.iNet GL-MT6000")
+		KERN_MODE="raw_dd"
+		KERN_FILE="/boot/glinet_gl-mt6000-kernel.bin"
+		KERN_PART_NUM="6"
+		;;
+	"GL.iNet GL-BE14000")
+		KERN_MODE="raw_dd"
+		KERN_FILE="/boot/glinet_gl-be14000-kernel.bin"
+		KERN_PART_NUM="6"
+		;;
+	"FriendlyElec NanoPi R6S")
+		KERN_MODE="ext4_copy"
+		KERN_FILE="/boot/friendlyarm_nanopi-r6s-kernel.bin"
+		KERN_PART_NUM="1"
+		KERN_DEST_NAME="kernel.img"
+		;;
+	"FriendlyElec NanoPi R5S")
+		KERN_MODE="ext4_copy"
+		KERN_FILE="/boot/friendlyarm_nanopi-r5s-kernel.bin"
+		KERN_PART_NUM="1"
+		KERN_DEST_NAME="kernel.img"
+		;;
+	"FriendlyElec NanoPi R76S")
+		KERN_MODE="ext4_copy"
+		KERN_FILE="/boot/friendlyarm_nanopi-r76s-kernel.bin"
+		KERN_PART_NUM="1"
+		KERN_DEST_NAME="kernel.img"
+		;;
+	"Raspberry Pi 4 Model B")
+		KERN_MODE="vfat_dir"
+		KERN_FILE="/boot/bcm2711-rpi-4-b.dtb"
+		KERN_PART_NUM="1"
+		NVRAM_MODE="label_part"
+		;;
+	"ARM64 SystemReady")
+		KERN_MODE="in_root"
+		KERN_FILE="/boot/Image"
+		;;
+	"x86_64")
+		KERN_MODE="in_root"
+		KERN_FILE="/boot/bzImage"
+		NVRAM_MODE="label_part"
+		;;
+	*)
+		fail "unsupported model '$MODEL' for stage2 ext4 sysupgrade (set upgrade_legacy=1 to use legacy flow)"
+		;;
+esac
+
+# Helpers using BusyBox stat (df -i/-P is not enabled in busybox.config)
+fs_avail_bytes() {
+	stat -f -c '%a %S' "$1" 2>/dev/null | awk '{ printf "%.0f\n", $1 * $2 }'
+}
+
+fs_free_inodes() {
+	stat -f -c '%c %d' "$1" 2>/dev/null | awk '{ printf "%.0f %s\n", $1, $2 }'
+}
+
+mem_avail_bytes() {
+	awk '
+		/^MemAvailable:/ { avail=$2 }
+		/^MemFree:/ { free=$2 }
+		/^Buffers:/ { buf=$2 }
+		/^Cached:/ { cache=$2 }
+		END {
+			kb = (avail > 0) ? avail : (free + buf + cache);
+			printf "%.0f\n", kb * 1024;
+		}
+	' /proc/meminfo
+}
+
+# Resolve live root block device, sysfs parent disk, and boot/nvram partitions
+ROOT_DEV="$(awk '$2 == "/" && $1 != "rootfs" { dev = $1 } END { print dev }' /proc/mounts)"
+if [ "$ROOT_DEV" = "/dev/root" ] || [ ! -b "$ROOT_DEV" ]; then
+	ROOT_DEV_CAND="$(readlink -f "$ROOT_DEV" 2>/dev/null)"
+	if [ -b "$ROOT_DEV_CAND" ]; then
+		ROOT_DEV="$ROOT_DEV_CAND"
+	elif command -v rdev >/dev/null 2>&1; then
+		ROOT_DEV="$(rdev 2>/dev/null | awk '{print $1}')"
+	fi
+fi
+[ -b "$ROOT_DEV" ] || fail "cannot resolve root block device (got '$ROOT_DEV')"
+
+ROOT_BDEV="$(basename "$ROOT_DEV")"
+if [ -r "/sys/class/block/$ROOT_BDEV/ro" ] && [ "$(cat "/sys/class/block/$ROOT_BDEV/ro")" = "1" ]; then
+	fail "root storage device $ROOT_DEV is hardware read-only"
+fi
+
+KERN_DEV=""
+KERN_BDEV=""
+if [ -n "$KERN_PART_NUM" ]; then
+	ROOT_SYSFS="$(readlink -f "/sys/class/block/$ROOT_BDEV" 2>/dev/null)"
+	if [ ! -e "/sys/class/block/$ROOT_BDEV/partition" ] || [ -z "$ROOT_SYSFS" ]; then
+		fail "cannot determine parent boot disk for $ROOT_DEV"
+	fi
+	DISK_BDEV="$(basename "$(dirname "$ROOT_SYSFS")")"
+	[ -b "/dev/$DISK_BDEV" ] || fail "parent boot disk /dev/$DISK_BDEV does not exist"
+	case "$DISK_BDEV" in
+		*[0-9]) PART_PREFIX="/dev/${DISK_BDEV}p" ;;
+		*)      PART_PREFIX="/dev/${DISK_BDEV}" ;;
+	esac
+	KERN_DEV="${PART_PREFIX}${KERN_PART_NUM}"
+	KERN_BDEV="$(basename "$KERN_DEV")"
+	[ -b "$KERN_DEV" ] || fail "kernel/boot partition $KERN_DEV does not exist"
+	[ "$KERN_DEV" != "$ROOT_DEV" ] || fail "kernel partition resolves to root device $ROOT_DEV"
+fi
+
+NVRAM_DEV=""
+if [ "$NVRAM_MODE" = "label_part" ]; then
+	NVRAM_DEV="$(awk '$2 == "/nvram" { dev = $1 } END { print dev }' /proc/mounts)"
+	if [ -z "$NVRAM_DEV" ] && command -v findfs >/dev/null 2>&1; then
+		NVRAM_DEV="$(findfs LABEL=nvram 2>/dev/null)"
+	fi
+	if [ -z "$NVRAM_DEV" ] || [ ! -b "$NVRAM_DEV" ] || [ "$NVRAM_DEV" = "$ROOT_DEV" ]; then
+		NVRAM_DEV=""
+	fi
+fi
+
+# Stage firmware safely: FIFO drain vs CLI file (avoid self-delete and double RAM)
+if [ -p "$ARCHIVE" ]; then
+	tmp_free="$(fs_avail_bytes /tmp)"
+	mem_avail="$(mem_avail_bytes)"
+	[ -n "$tmp_free" ] && [ "$tmp_free" -ge "$FIFO_MIN_TMP" ] || fail "insufficient /tmp free space to receive firmware stream"
+	[ -n "$mem_avail" ] && [ "$mem_avail" -ge "$MEM_MIN_AVAIL" ] || fail "insufficient available RAM to receive firmware stream"
+
+	IMG="$STAGED_IMG"
+	CLEANUP_IMG=1
+	rm -f "$IMG"
+	FIFO_OPENED=1
+	if ! cat "$ARCHIVE" > "$IMG" 2>/dev/null; then
+		fail "could not stage firmware to /tmp (out of RAM or /tmp space)"
+	fi
+elif [ -f "$ARCHIVE" ]; then
+	ARC_CANON="$(readlink -f "$ARCHIVE" 2>/dev/null || echo "$ARCHIVE")"
+	ARC_DEV="$(stat -c '%D' "$ARC_CANON" 2>/dev/null)"
+	TMP_DEV="$(stat -c '%D' /tmp 2>/dev/null)"
+	if [ -n "$ARC_DEV" ] && [ "$ARC_DEV" = "$TMP_DEV" ] && [ "$ARC_CANON" = "$STAGED_IMG" ]; then
+		# Already at STAGED_IMG in /tmp tmpfs: use directly and keep on pre-flight failure
+		IMG="$STAGED_IMG"
+		CLEANUP_IMG=0
+	elif [ -n "$ARC_DEV" ] && [ "$ARC_DEV" = "$TMP_DEV" ]; then
+		# Already in /tmp tmpfs at another path (possibly containing special chars):
+		# hardlink to STAGED_IMG for zero extra RAM and safe ENV_FILE quoting.
+		IMG="$STAGED_IMG"
+		CLEANUP_IMG=1
+		rm -f "$IMG"
+		if ! ln -f "$ARC_CANON" "$IMG" 2>/dev/null; then
+			arc_bytes="$(stat -c '%s' "$ARC_CANON" 2>/dev/null)"
+			tmp_free="$(fs_avail_bytes /tmp)"
+			mem_avail="$(mem_avail_bytes)"
+			need_tmp=$((arc_bytes + TMP_MIN_FREE))
+			need_mem=$((arc_bytes + MEM_MIN_AVAIL))
+			[ -n "$arc_bytes" ] && [ -n "$tmp_free" ] && [ "$tmp_free" -ge "$need_tmp" ] || fail "cannot hardlink and insufficient /tmp space to stage '$ARCHIVE'"
+			[ -n "$mem_avail" ] && [ "$mem_avail" -ge "$need_mem" ] || fail "cannot hardlink and insufficient RAM to stage '$ARCHIVE'"
+			cp "$ARC_CANON" "$IMG" 2>/dev/null || fail "failed to stage '$ARCHIVE' to $IMG"
+		fi
+	else
+		arc_bytes="$(stat -c '%s' "$ARC_CANON" 2>/dev/null)"
+		[ -n "$arc_bytes" ] && [ "$arc_bytes" -gt 0 ] || fail "cannot determine archive size for '$ARCHIVE'"
+		tmp_free="$(fs_avail_bytes /tmp)"
+		mem_avail="$(mem_avail_bytes)"
+		need_tmp=$((arc_bytes + TMP_MIN_FREE))
+		need_mem=$((arc_bytes + MEM_MIN_AVAIL))
+		[ -n "$tmp_free" ] && [ "$tmp_free" -ge "$need_tmp" ] || fail "insufficient /tmp space (need $need_tmp bytes, have ${tmp_free:-0})"
+		[ -n "$mem_avail" ] && [ "$mem_avail" -ge "$need_mem" ] || fail "insufficient available RAM (need $need_mem bytes, have ${mem_avail:-0})"
+
+		IMG="$STAGED_IMG"
+		CLEANUP_IMG=1
+		rm -f "$IMG"
+		if ! cp "$ARC_CANON" "$IMG" 2>/dev/null; then
+			fail "failed to copy '$ARCHIVE' into /tmp"
+		fi
+	fi
+else
+	fail "firmware input '$ARCHIVE' is neither a file nor a FIFO"
+fi
+
+[ -s "$IMG" ] || fail "empty firmware image '$IMG'"
+
+# Phase B headroom checks once $IMG resides in /tmp
+tmp_free="$(fs_avail_bytes /tmp)"
+mem_avail="$(mem_avail_bytes)"
+[ -n "$tmp_free" ] && [ "$tmp_free" -ge "$TMP_MIN_FREE" ] || fail "insufficient /tmp headroom after staging image (have ${tmp_free:-0} bytes, need $TMP_MIN_FREE)"
+[ -n "$mem_avail" ] && [ "$mem_avail" -ge "$MEM_MIN_AVAIL" ] || fail "insufficient available RAM after staging image (have ${mem_avail:-0} bytes, need $MEM_MIN_AVAIL)"
+
+# Validate zstd+tar integrity (zstd -dcf tolerates httpd trailing multipart boundary)
+TMP_STREAM_ERR="$(mktemp)"
+TMP_ZSTD_RC="$(mktemp)"
+TMP_TAR_LIST="$(mktemp)"
+TMP_DISK_STATS="$(mktemp)"
+
+{ zstd -dcf "$IMG" 2>"$TMP_STREAM_ERR"; echo "$?" >"$TMP_ZSTD_RC"; } | tar -tvf - >"$TMP_TAR_LIST" 2>>"$TMP_STREAM_ERR"
+tar_rc=$?
+zstd_rc="$(cat "$TMP_ZSTD_RC" 2>/dev/null)"
+
+if [ "$zstd_rc" != "0" ] || [ "$tar_rc" != "0" ] || [ ! -s "$TMP_TAR_LIST" ]; then
+	fail "corrupt or invalid .tzst firmware archive (zstd=$zstd_rc tar=$tar_rc)"
+fi
+
+# Collect current filesystem sizes on / for exact net-new space + inode delta
+(
+	cd / && \
+	find bin sbin lib libexec usr/bin usr/sbin usr/lib usr/libexec usr/share usr/etc usr/lib64 boot rom www run -xdev \
+		\( -type f -o -type l -o -type d \) -print0 2>/dev/null | \
+	xargs -0 stat -c '%s %n' 2>/dev/null
+) >"$TMP_DISK_STATS"
+
+TARGET_KERN="${KERN_FILE#/}"
+STATS_LINE="$(awk -v target_kern="$TARGET_KERN" '
+	NR == FNR {
+		sz = $1 + 0
+		p = substr($0, length($1) + 2)
+		seen[p] = 1
+		old_sz[p] = sz
+		next
+	}
+	{
+		perm = $1
+		type_c = substr(perm, 1, 1)
+		size = (type_c == "-") ? ($3 + 0) : 0
+		line = $0
+		if (!sub(/^([^ \t]+[ \t]+){5}/, "", line))
+			next
+		if (type_c == "l")
+			sub(/ -> .*$/, "", line)
+		else if (type_c == "h")
+			sub(/ link to .*$/, "", line)
+		sub(/^\.\//, "", line)
+		sub(/^\//, "", line)
+		sub(/\/$/, "", line)
+		if (line == "")
+			next
+
+		if (line == "sbin/rc")
+			has_rc = 1
+		if (line == target_kern && type_c == "-") {
+			has_kern = 1
+			kern_bytes = size
+		}
+		if (line == "boot/grub/grub.cfg" && type_c == "-")
+			has_bios_grub = 1
+		if (substr(line, 1, 5) == "boot/" && type_c == "-")
+			boot_bytes += size
+
+		if (!(line in seen)) {
+			net_inodes += 1
+			net_bytes += size
+		} else if (size > old_sz[line]) {
+			net_bytes += (size - old_sz[line])
+		}
+	}
+	END {
+		printf "%d %d %.0f %.0f %.0f %.0f %d\n", has_rc + 0, has_kern + 0, kern_bytes + 0, boot_bytes + 0, net_bytes + 0, net_inodes + 0, has_bios_grub + 0
+	}
+' "$TMP_DISK_STATS" "$TMP_TAR_LIST")"
+
+set -- $STATS_LINE
+has_rc="$1"
+has_kern="$2"
+kern_bytes="$3"
+boot_bytes="$4"
+net_bytes="$5"
+net_inodes="$6"
+has_bios_grub="$7"
+
+[ "$has_rc" = "1" ] || fail "archive is not a Tomato64 rootfs image (missing ./sbin/rc)"
+[ "$has_kern" = "1" ] || fail "image is not for $MODEL (missing .$KERN_FILE)"
+
+if [ "$MODEL" = "x86_64" ]; then
+	boot_type="$(NG "t_boot_type")"
+	if [ -z "$boot_type" ]; then
+		[ -d /sys/firmware/efi ] && boot_type="uefi" || boot_type="bios"
+	fi
+	if [ "$boot_type" = "uefi" ] && [ "$has_bios_grub" = "1" ]; then
+		fail "BIOS firmware image cannot be flashed onto UEFI x86_64 system"
+	fi
+	if [ "$boot_type" = "bios" ] && [ "$has_bios_grub" != "1" ]; then
+		fail "UEFI firmware image cannot be flashed onto BIOS x86_64 system"
+	fi
+fi
+
+root_avail="$(fs_avail_bytes /)"
+[ -n "$root_avail" ] || fail "cannot query available disk space on /"
+need_root=$((net_bytes + ROOT_MIN_RESERVE))
+[ "$root_avail" -ge "$need_root" ] || fail "insufficient rootfs space on $ROOT_DEV (need $need_root bytes including reserve, have $root_avail)"
+
+set -- $(fs_free_inodes /)
+total_inodes="$1"
+free_inodes="$2"
+if [ -n "$total_inodes" ] && [ "$total_inodes" -gt 0 ]; then
+	need_inodes=$((net_inodes + ROOT_MIN_INODES))
+	[ "$free_inodes" -ge "$need_inodes" ] || fail "insufficient rootfs inodes on $ROOT_DEV (need $need_inodes, have $free_inodes)"
+fi
+
+# Per-model kernel / boot partition verification
+case "$KERN_MODE" in
+	raw_dd)
+		if [ -r "/sys/class/block/$KERN_BDEV/ro" ] && [ "$(cat "/sys/class/block/$KERN_BDEV/ro")" = "1" ]; then
+			fail "kernel partition $KERN_DEV is read-only"
+		fi
+		if awk -v d="$KERN_DEV" '$1 == d { found = 1 } END { exit !found }' /proc/mounts; then
+			fail "kernel partition $KERN_DEV is unexpectedly mounted"
+		fi
+		part_bytes="$(blockdev --getsize64 "$KERN_DEV" 2>/dev/null)"
+		[ -n "$part_bytes" ] || fail "cannot determine size of $KERN_DEV"
+		need_kbytes=$((kern_bytes + 4096))
+		[ "$need_kbytes" -le "$part_bytes" ] || fail "kernel ($kern_bytes bytes + padding) exceeds $KERN_DEV ($part_bytes bytes)"
+		;;
+	ext4_copy)
+		if [ -r "/sys/class/block/$KERN_BDEV/ro" ] && [ "$(cat "/sys/class/block/$KERN_BDEV/ro")" = "1" ]; then
+			fail "boot partition $KERN_DEV is read-only"
+		fi
+		if awk -v d="$KERN_DEV" '$1 == d { found = 1 } END { exit !found }' /proc/mounts; then
+			fail "boot partition $KERN_DEV is currently mounted"
+		fi
+		chk_mnt="$(mktemp -d)"
+		if ! mount -t ext4 -o ro "$KERN_DEV" "$chk_mnt" 2>/dev/null; then
+			rmdir "$chk_mnt" 2>/dev/null
+			fail "cannot mount boot partition $KERN_DEV for space check"
+		fi
+		boot_avail="$(fs_avail_bytes "$chk_mnt")"
+		old_kbytes=0
+		[ -f "$chk_mnt/$KERN_DEST_NAME" ] && old_kbytes="$(stat -c '%s' "$chk_mnt/$KERN_DEST_NAME" 2>/dev/null || echo 0)"
+		umount "$chk_mnt" 2>/dev/null
+		rmdir "$chk_mnt" 2>/dev/null
+		have_boot=$((boot_avail + old_kbytes))
+		need_boot=$((kern_bytes + BOOT_MIN_RESERVE))
+		[ "$have_boot" -ge "$need_boot" ] || fail "insufficient space on $KERN_DEV for kernel (need $need_boot bytes, have $have_boot)"
+		;;
+	vfat_dir)
+		if [ -r "/sys/class/block/$KERN_BDEV/ro" ] && [ "$(cat "/sys/class/block/$KERN_BDEV/ro")" = "1" ]; then
+			fail "boot partition $KERN_DEV is read-only"
+		fi
+		if awk -v d="$KERN_DEV" '$1 == d { found = 1 } END { exit !found }' /proc/mounts; then
+			fail "boot partition $KERN_DEV is currently mounted"
+		fi
+		chk_mnt="$(mktemp -d)"
+		if ! mount -t vfat -o ro "$KERN_DEV" "$chk_mnt" 2>/dev/null; then
+			rmdir "$chk_mnt" 2>/dev/null
+			fail "cannot mount vfat boot partition $KERN_DEV for space check"
+		fi
+		boot_avail="$(fs_avail_bytes "$chk_mnt")"
+		old_boot_bytes="$(du -sk "$chk_mnt" 2>/dev/null | awk '{ printf "%.0f\n", $1 * 1024 }')"
+		[ -z "$old_boot_bytes" ] && old_boot_bytes=0
+		umount "$chk_mnt" 2>/dev/null
+		rmdir "$chk_mnt" 2>/dev/null
+		have_boot=$((boot_avail + old_boot_bytes))
+		need_boot=$((boot_bytes + BOOT_MIN_RESERVE))
+		[ "$have_boot" -ge "$need_boot" ] || fail "insufficient space on $KERN_DEV for boot files (need $need_boot bytes, have $have_boot)"
+		;;
+esac
+
+cleanup_temps
+
+# Record sysfs ext4 error flag so platform_do_upgrade can run offline e2fsck if needed
+rm -f /tmp/.t64_root_had_errors
+if [ -r "/sys/fs/ext4/$ROOT_BDEV/errors_count" ]; then
+	err_cnt="$(cat "/sys/fs/ext4/$ROOT_BDEV/errors_count" 2>/dev/null)"
+	if [ -n "$err_cnt" ] && [ "$err_cnt" -gt 0 ] 2>/dev/null; then
+		touch /tmp/.t64_root_had_errors
+	fi
+fi
+
+# Persist resolved device/model context for tomato64-sysupgrade-ext4 and stage2
+cat >"$ENV_FILE" <<-EOF
+	MODEL='$MODEL'
+	IMG='$IMG'
+	RESET='$RESET'
+	FASTREBOOT='$FASTREBOOT'
+	ROOT_DEV='$ROOT_DEV'
+	ROOT_BDEV='$ROOT_BDEV'
+	KERN_MODE='$KERN_MODE'
+	KERN_FILE='$KERN_FILE'
+	KERN_DEV='$KERN_DEV'
+	KERN_DEST_NAME='$KERN_DEST_NAME'
+	NVRAM_MODE='$NVRAM_MODE'
+	NVRAM_DEV='$NVRAM_DEV'
+EOF
+
+echo "image accepted - stage2 upgrade starting, router will reboot when done"
+
+# Detach so launcher reparents to pid 1 before stage2's kill_remaining runs.
+if command -v setsid >/dev/null 2>&1; then
+	setsid /sbin/tomato64-sysupgrade-ext4 "$ENV_FILE" </dev/null >/dev/console 2>&1 &
+else
+	( /sbin/tomato64-sysupgrade-ext4 "$ENV_FILE" </dev/null >/dev/console 2>&1 & ) &
+fi
+
+exit 0

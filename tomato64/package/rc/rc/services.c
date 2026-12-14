@@ -3168,24 +3168,30 @@ static int svc_exec_simple(const struct svc_entry *svc, const char *service, int
 				stop_haveged();
 #endif
 				stop_jffs2();
-#ifdef TOMATO64_HAS_UBI_SYSUPGRADE
-				/*
-				 * OpenWrt sysupgrade (stage2) owns the flash and reboot on these
-				 * devices; httpd never reaches finalize_upgrade(). Keep the
-				 * pre-flash teardown here, as before upgradefinalize existed.
-				 */
-				remove_conntrack();
-				stop_syslog();
-				sleep(1);
 #ifdef TOMATO64
-				stop_zram();
-#endif /* TOMATO64 */
+#ifndef TOMATO64_HAS_UBI_SYSUPGRADE
+				if (!nvram_get_int("upgrade_legacy")) {
+#endif /* !TOMATO64_HAS_UBI_SYSUPGRADE */
+					/*
+					 * OpenWrt sysupgrade (stage2) owns the flash/disk and reboot on
+					 * these devices; httpd never reaches finalize_upgrade(). Keep the
+					 * pre-flash teardown here, as before upgradefinalize existed.
+					 */
+					remove_conntrack();
+					stop_syslog();
+					sleep(1);
+					stop_zram();
 #ifdef TCONFIG_USB
-				remove_storage_main(1);
-				stop_usb();
-#endif /* TCONFIG_USB */
-				stop_nvme();
+					remove_storage_main(1);
+#ifdef TOMATO64_HAS_UBI_SYSUPGRADE
+					stop_usb();
 #endif /* TOMATO64_HAS_UBI_SYSUPGRADE */
+#endif /* TCONFIG_USB */
+					stop_nvme();
+#ifndef TOMATO64_HAS_UBI_SYSUPGRADE
+				}
+#endif /* !TOMATO64_HAS_UBI_SYSUPGRADE */
+#endif /* TOMATO64 */
 			}
 			return 1;
 		case SVCOP_UPGRADE_FINALIZE:

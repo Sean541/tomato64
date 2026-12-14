@@ -124,18 +124,18 @@ define OPENWRT_WIFI_INSTALL_TARGET_CMDS
 		$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_TOMATO64_PATH)/package/openwrt-wifi/packet-steering-post-r76s $(TARGET_DIR)/usr/libexec/platform/packet-steering-post.sh; \
 	fi
 
-	# OpenWrt sysupgrade framework (shared by all NAND/UBI targets). The
-	# board-agnostic core (common.sh/nand.sh/stage2/do_stage2) and the
-	# Tomato64 overrides (zz-tomato64.sh) are byte-for-byte identical across
-	# devices; only platform.sh and the launcher differ per target.
+	# OpenWrt sysupgrade framework (shared by NAND/UBI and stage2 ext4 targets).
+	# Core scripts (common.sh/stage2/do_stage2) and Tomato64 overrides
+	# (zz-tomato64.sh) stay shared; platform.sh and the launcher match the
+	# target root/flash layout.
+	$(INSTALL) -d $(TARGET_DIR)/lib/upgrade
+	$(INSTALL) -m 0644 $(@D)/package/base-files/files/lib/upgrade/common.sh	$(TARGET_DIR)/lib/upgrade/common.sh
+	$(INSTALL) -m 0755 $(@D)/package/base-files/files/lib/upgrade/stage2		$(TARGET_DIR)/lib/upgrade/stage2
+	$(INSTALL) -m 0755 $(@D)/package/base-files/files/lib/upgrade/do_stage2	$(TARGET_DIR)/lib/upgrade/do_stage2
+	$(INSTALL) -m 0644 $(BR2_EXTERNAL_TOMATO64_PATH)/package/openwrt-wifi/lib-upgrade-zz-tomato64.sh	$(TARGET_DIR)/lib/upgrade/zz-tomato64.sh
+	$(INSTALL) -d $(TARGET_DIR)/sbin
 	if [ "$(BR2_PACKAGE_PLATFORM_HAS_UBI_SYSUPGRADE)" = "y" ]; then \
-		$(INSTALL) -d $(TARGET_DIR)/lib/upgrade; \
-		$(INSTALL) -m 0644 $(@D)/package/base-files/files/lib/upgrade/common.sh	$(TARGET_DIR)/lib/upgrade/common.sh; \
 		$(INSTALL) -m 0644 $(@D)/package/base-files/files/lib/upgrade/nand.sh	$(TARGET_DIR)/lib/upgrade/nand.sh; \
-		$(INSTALL) -m 0755 $(@D)/package/base-files/files/lib/upgrade/stage2	$(TARGET_DIR)/lib/upgrade/stage2; \
-		$(INSTALL) -m 0755 $(@D)/package/base-files/files/lib/upgrade/do_stage2	$(TARGET_DIR)/lib/upgrade/do_stage2; \
-		$(INSTALL) -m 0644 $(BR2_EXTERNAL_TOMATO64_PATH)/package/openwrt-wifi/lib-upgrade-zz-tomato64.sh	$(TARGET_DIR)/lib/upgrade/zz-tomato64.sh; \
-		$(INSTALL) -d $(TARGET_DIR)/sbin; \
 	fi
 	# MediaTek NAND (filogic): filogic platform.sh (sysupgrade-tar flow) +
 	# tar-validating launcher; board identity comes from
@@ -149,6 +149,11 @@ define OPENWRT_WIFI_INSTALL_TARGET_CMDS
 	if [ "$(BR2_PACKAGE_PLATFORM_BCM53XX)" = "y" ]; then \
 		$(INSTALL) -m 0644 $(@D)/target/linux/bcm53xx/base-files/lib/upgrade/platform.sh	$(TARGET_DIR)/lib/upgrade/platform.sh; \
 		$(INSTALL) -m 0755 $(BR2_EXTERNAL_TOMATO64_PATH)/package/openwrt-wifi/tomato64-sysupgrade-bcm53xx	$(TARGET_DIR)/sbin/tomato64-sysupgrade-bcm53xx; \
+	fi
+	# Ext4 / block-device targets: stage2 platform.sh + detached launcher.
+	if [ "$(BR2_PACKAGE_PLATFORM_HAS_UBI_SYSUPGRADE)" != "y" -a "$(BR2_PACKAGE_PLATFORM_BCM53XX)" != "y" ]; then \
+		$(INSTALL) -m 0644 $(BR2_EXTERNAL_TOMATO64_PATH)/package/openwrt-wifi/lib-upgrade-platform-ext4.sh	$(TARGET_DIR)/lib/upgrade/platform.sh; \
+		$(INSTALL) -m 0755 $(BR2_EXTERNAL_TOMATO64_PATH)/package/openwrt-wifi/tomato64-sysupgrade-ext4	$(TARGET_DIR)/sbin/tomato64-sysupgrade-ext4; \
 	fi
 endef
 

@@ -21,8 +21,10 @@
 #include <typedefs.h>
 #include <sys/reboot.h>
 #ifdef TOMATO64
+#include <stdint.h>
 #include <dirent.h>
 #include <sys/mount.h>
+#include <sys/sysmacros.h>
 #endif /* TOMATO64 */
 
 /* Maximum firmware image size: 64MB. Rejects absurdly large uploads
@@ -62,6 +64,26 @@ static void upgrade_kmsg(int level, const char *fmt, ...)
 	va_end(args);
 
 	f_write("/dev/kmsg", msg, strlen(msg), FW_APPEND, 0);
+}
+
+static int root_bdev_is_ro(void)
+{
+	struct stat st;
+	char ro_path[64];
+	FILE *rfp;
+	int ro = 0;
+
+	if (stat("/", &st) != 0)
+		return 0;
+
+	snprintf(ro_path, sizeof(ro_path), "/sys/dev/block/%u:%u/ro",
+		major(st.st_dev), minor(st.st_dev));
+	if ((rfp = fopen(ro_path, "r")) != NULL) {
+		if (fgetc(rfp) == '1')
+			ro = 1;
+		fclose(rfp);
+	}
+	return ro;
 }
 #endif /* TOMATO64 && !TOMATO64_HAS_UBI_SYSUPGRADE */
 
@@ -437,20 +459,24 @@ void wi_upgrade(char *url, int len, char *boundary)
 	FILE *f = NULL;
 	char fifo[] = "/tmp/flashXXXXXX";
 	uint8 buf[1024];
-	pid_t pid = -1;
+	pid_t pid = -1, w = -1;
 	int fd = -1, retries = 100;
 	size_t m;
-	int status;
+	int status = -1;
+	void (*old_sigchld)(int) = SIG_ERR;
 	unsigned int reset;
 	const char *error = "Error reading file";
 	int complete = 1;
 #ifdef TOMATO64
+	int use_stage2 = 1;
+	int flash_ok = 0;
 #ifndef TOMATO64_HAS_UBI_SYSUPGRADE
 	struct statvfs disk;
-	statvfs("/", &disk);
-	float f_bavail = disk.f_bavail;
-	float f_frsize = disk.f_frsize;
-	float available_space = f_bavail * f_frsize;
+	struct statvfs tmpfs;
+	uint64_t available_space = 0;
+	uint64_t tmp_total = 0;
+	uint64_t min_free = 64ULL * 1024 * 1024;
+	use_stage2 = !nvram_get_int("upgrade_legacy");
 #endif /* !TOMATO64_HAS_UBI_SYSUPGRADE */
 #endif /* TOMATO64 */
 #ifndef TOMATO64
@@ -460,10 +486,9 @@ void wi_upgrade(char *url, int len, char *boundary)
 	char *args[] = { "mtd-write", "-w", "-i", fifo, "-d", "linux", NULL };
 #endif
 #else /* TOMATO64 */
-	/* args[2] = factory-reset flag, filled in below from _reset. Only
-	 * the NAND/UBI devices' /sbin/upgrade reads it; other devices ignore extra args
-	 * and rely on httpd's post-flash nvram_clear(). */
-	char *args[] = { "upgrade", fifo, "0", NULL };
+	/* args[2] = factory-reset flag, args[3] = x86_64 fastreboot flag.
+	 * Legacy script ignores extra args and relies on httpd's post-flash nvram_clear(). */
+	char *args[] = { "upgrade", fifo, "0", "0", NULL };
 #endif /* TOMATO64 */
 
 
@@ -472,10 +497,16 @@ void wi_upgrade(char *url, int len, char *boundary)
 
 	reset = (strcmp(webcgi_safeget("_reset", "0"), "1") == 0);
 	upgrade_reset = 0;
+	rboot = 0;
+	unlink("/tmp/.mtd-write");
 
 #ifdef TOMATO64
 	if (reset)
 		args[2] = "1";
+#ifdef TOMATO64_X86_64
+	if (strcmp(webcgi_safeget("_fastreboot", "0"), "1") == 0)
+		args[3] = "1";
+#endif /* TOMATO64_X86_64 */
 #endif /* TOMATO64 */
 
 	/* Skip HTTP headers */
@@ -494,9 +525,35 @@ void wi_upgrade(char *url, int len, char *boundary)
 
 #ifdef TOMATO64
 #ifndef TOMATO64_HAS_UBI_SYSUPGRADE
-	if ((float) len > available_space) {
+	if (statvfs("/", &disk) != 0) {
+		error = "Unable to check root filesystem space";
+		goto ERROR;
+	}
+	available_space = (uint64_t)disk.f_bavail * (uint64_t)disk.f_frsize;
+	if ((uint64_t)len > available_space) {
 		error = "Insufficient disk space to extract update";
 		goto ERROR;
+	}
+	if (use_stage2) {
+		if (available_space < min_free) {
+			error = "Insufficient free disk space on / (need at least 64 MB free)";
+			goto ERROR;
+		}
+		if ((disk.f_files > 0) && (disk.f_favail < 2048)) {
+			error = "Insufficient free inodes on /";
+			goto ERROR;
+		}
+		if (statvfs("/tmp", &tmpfs) == 0) {
+			tmp_total = (uint64_t)tmpfs.f_blocks * (uint64_t)tmpfs.f_frsize;
+			if (tmp_total < ((uint64_t)len + min_free)) {
+				error = "Insufficient /tmp RAM capacity for stage2 sysupgrade (set upgrade_legacy=1 to use legacy streaming upgrade)";
+				goto ERROR;
+			}
+		}
+		if (root_bdev_is_ro()) {
+			error = "Root storage device is read-only";
+			goto ERROR;
+		}
 	}
 #endif /* !TOMATO64_HAS_UBI_SYSUPGRADE */
 #endif /* TOMATO64 */
@@ -559,7 +616,11 @@ void wi_upgrade(char *url, int len, char *boundary)
 	/*
 	 * start flashing process asynchronously.
 	 * mtd-write will open FIFO for reading.
+	 * httpd sets SIGCHLD to SIG_IGN (kernel auto-reaps children and waitpid()
+	 * fails with ECHILD). Restore SIG_DFL across fork..waitpid so we observe
+	 * the real exit status of /sbin/upgrade.
 	 */
+	old_sigchld = signal(SIGCHLD, SIG_DFL);
 	if (_eval(args, ">/tmp/.mtd-write", 0, &pid) != 0) {
 		error = "Unable to start flash program";
 		goto ERROR2;
@@ -612,7 +673,7 @@ ERROR2:
 
 	/* wait for flashing process */
 	if (pid != -1) {
-		while (waitpid(pid, &status, 0) < 0) {
+		while ((w = waitpid(pid, &status, 0)) < 0) {
 			if (errno != EINTR)
 				break;
 		}
@@ -621,18 +682,31 @@ ERROR2:
 		if (error == NULL) {
 			if (!complete)
 				error = "Incomplete upload";
-			else if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
+			else if (w != pid || !WIFEXITED(status) || WEXITSTATUS(status) != 0)
 				error = "Flash failed";
+			else
+				flash_ok = 1;
 		}
 	}
-
-	set_action(ACT_REBOOT);
+	if (old_sigchld != SIG_ERR)
+		signal(SIGCHLD, old_sigchld);
 
 	/* mtd-write output takes precedence over generic error */
 	if (resmsg_fread("/tmp/.mtd-write"))
 		error = NULL;
+	unlink("/tmp/.mtd-write");
 
-	upgrade_reset = (error == NULL && reset);
+	if (use_stage2 && !flash_ok) {
+		rboot = 0;
+		set_action(ACT_IDLE);
+		nvram_set("g_upgrade", "0");
+		nvram_commit();
+	}
+	else {
+		set_action(ACT_REBOOT);
+	}
+
+	upgrade_reset = (error == NULL && flash_ok && reset);
 
 ERROR:
 	/* cleanup FIFO */
@@ -652,19 +726,18 @@ ERROR:
 
 void wo_flash(char *url)
 {
+	int use_stage2 = 1;
 #ifdef TOMATO64_X86_64
 	unsigned int fastreboot;
 	fastreboot = (strcmp(webcgi_safeget("_fastreboot", "0"), "1") == 0);
 #endif /* TOMATO64_X86_64 */
+#ifndef TOMATO64_HAS_UBI_SYSUPGRADE
+	use_stage2 = !nvram_get_int("upgrade_legacy");
+#endif /* !TOMATO64_HAS_UBI_SYSUPGRADE */
 
 	if (rboot) {
 		set_action(ACT_REBOOT);
 		sync();
-#ifdef TOMATO64_HAS_UBI_SYSUPGRADE
-		parse_asp("/tmp/reboot.asp");
-		web_close();
-		return;
-#endif /* TOMATO64_HAS_UBI_SYSUPGRADE */
 #ifdef TOMATO64_X86_64
 		if (fastreboot)
 			parse_asp("/tmp/reboot-fast.asp");
@@ -672,6 +745,8 @@ void wo_flash(char *url)
 #endif /* TOMATO64_X86_64 */
 		parse_asp("/tmp/reboot.asp");
 		web_close();
+		if (use_stage2)
+			return;
 
 		/* Give the browser time to request linked reboot page assets. */
 		sleep(2);

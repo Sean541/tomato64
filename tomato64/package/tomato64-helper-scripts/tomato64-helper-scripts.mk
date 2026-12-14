@@ -9,15 +9,13 @@ TOMATO64_HELPER_SCRIPTS_SITE = $(BR2_EXTERNAL_TOMATO64_PATH)/package/tomato64-he
 TOMATO64_HELPER_SCRIPTS_SITE_METHOD = local
 TOMATO64_HELPER_SCRIPTS_LICENSE = MIT
 
-# NAND/UBI targets (HAS_UBI_SYSUPGRADE): tomato64-init-stub is a static pid-1
-# re-exec target used during sysupgrade so the squashfs mmaps in /romfs are
-# released. Must be static; see header in tomato64-init-stub.c.
+# Build tomato64-init-stub statically for all targets that use OpenWrt stage2
+# (both NAND/UBI and ext4 RAM-pivot sysupgrade). Must be static; see header in
+# tomato64-init-stub.c.
 define TOMATO64_HELPER_SCRIPTS_BUILD_CMDS
-	if [ "$(BR2_PACKAGE_PLATFORM_HAS_UBI_SYSUPGRADE)" = "y" ]; then \
-		$(TARGET_CC) $(TARGET_CFLAGS) -static -Os -s -Wall \
-			-o $(@D)/tomato64-init-stub \
-			$(@D)/tomato64-init-stub.c ; \
-	fi
+	$(TARGET_CC) $(TARGET_CFLAGS) -static -Os -s -Wall \
+		-o $(@D)/tomato64-init-stub \
+		$(@D)/tomato64-init-stub.c
 endef
 
 # Make this smarter at some point
@@ -31,7 +29,9 @@ define TOMATO64_HELPER_SCRIPTS_INSTALL_TARGET_CMDS
 		$(INSTALL) -D -m 0755 $(@D)/sbin/upgrade_filogic_nand	$(TARGET_DIR)/sbin/upgrade; \
 		$(INSTALL) -D -m 0755 $(@D)/tomato64-init-stub		$(TARGET_DIR)/sbin/tomato64-init-stub; \
 	else \
-		$(INSTALL) -D -m 0755 $(@D)/sbin/upgrade		$(TARGET_DIR)/sbin/upgrade; \
+		$(INSTALL) -D -m 0755 $(@D)/sbin/upgrade		$(TARGET_DIR)/sbin/upgrade.legacy; \
+		$(INSTALL) -D -m 0755 $(@D)/sbin/upgrade_ext4		$(TARGET_DIR)/sbin/upgrade; \
+		$(INSTALL) -D -m 0755 $(@D)/tomato64-init-stub		$(TARGET_DIR)/sbin/tomato64-init-stub; \
 	fi
 	$(INSTALL) -D -m 0755 $(@D)/sbin/zram				$(TARGET_DIR)/sbin
 
