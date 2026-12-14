@@ -241,6 +241,9 @@ extern void mwan_table_add(char *sPrefix);
 extern void mwan_table_del(char *sPrefix);
 extern void mwan_dns_rules_refresh(void);
 extern void mwan_load_balance(void);
+#ifdef TCONFIG_DDNS
+extern int mwan_active_unit(void);
+#endif
 extern int mwan_route_main(int argc, char **argv);
 extern void mwan_state_files(void);
 #ifdef TCONFIG_PPTPD
@@ -358,8 +361,10 @@ extern void docker_fw_clear(void);
 extern void start_zebra(void);
 extern void stop_zebra(void);
 #endif
+#ifdef TCONFIG_UPNP
 extern void start_upnp(void);
 extern void stop_upnp(void);
+#endif /* TCONFIG_UPNP */
 extern void start_syslog(void);
 extern void stop_syslog(void);
 extern void start_igmp_proxy(void);
@@ -435,8 +440,10 @@ extern void del_ftp_defaults(void);
 extern void add_snmp_defaults(void);
 extern void del_snmp_defaults(void);
 #endif /* TCONFIG_SNMP */
+#ifdef TCONFIG_UPNP
 extern void add_upnp_defaults(void);
 extern void del_upnp_defaults(void);
+#endif /* TCONFIG_UPNP */
 #ifdef TCONFIG_BCMBSD
 extern void add_bsd_defaults(void);
 extern void del_bsd_defaults(void);
@@ -561,6 +568,7 @@ static inline void stop_jffs2(void) { };
 
 /* ddns.c */
 #ifdef TCONFIG_DDNS
+extern void ddns_wan_changed(void);
 extern void start_ddns(void);
 extern void stop_ddns(void);
 extern int ddns_update_main(int argc, char **argv);

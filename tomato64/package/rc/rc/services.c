@@ -59,10 +59,12 @@
 #ifdef TCONFIG_ADBLOCK
 const char adblockexe[]    = "/usr/sbin/adblock";
 #endif
+#ifdef TCONFIG_UPNP
 const char upnppath[]      = "/etc/upnp";
 const char upnpcfg[]       = "/etc/upnp/config";
 const char upnpcfgalt[]    = "/etc/upnp/config.alt";
 const char upnpcfgcustom[] = "/etc/upnp/config.custom";
+#endif /* TCONFIG_UPNP */
 const char igmpcfg[]       = "/etc/igmp.conf";
 #ifdef TCONFIG_ZEBRA
 const char zebracfg[]      = "/etc/zebra.conf";
@@ -288,6 +290,7 @@ void del_snmp_defaults(void)
 }
 #endif /* TCONFIG_SNMP */
 
+#ifdef TCONFIG_UPNP
 void add_upnp_defaults(void)
 {
 	struct nvram_tuple *t;
@@ -311,6 +314,7 @@ void del_upnp_defaults(void)
 		}
 	}
 }
+#endif /* TCONFIG_UPNP */
 
 #ifdef TCONFIG_BCMBSD
 void add_bsd_defaults(void)
@@ -1330,6 +1334,7 @@ void stop_ipv6(void)
 }
 #endif /* TCONFIG_IPV6 */
 
+#ifdef TCONFIG_UPNP
 void start_upnp(void)
 {
 	FILE *f;
@@ -1459,6 +1464,7 @@ void stop_upnp(void)
 	/* clean-up */
 	eval("rm", "-f", (char *)upnpcfg);
 }
+#endif /* TCONFIG_UPNP */
 
 void start_cron(void)
 {
@@ -3130,7 +3136,9 @@ static int svc_exec_simple(const struct svc_entry *svc, const char *service, int
 #ifndef TOMATO64
 				killall("buttons", SIGTERM);
 #endif /* TOMATO64 */
+#ifdef TCONFIG_UPNP
 				stop_upnp();
+#endif /* TCONFIG_UPNP */
 				if (!nvram_get_int("remote_upgrade")) {
 					killall("xl2tpd", SIGTERM);
 					killall("pppd", SIGTERM);
@@ -3412,6 +3420,7 @@ static int svc_exec_simple(const struct svc_entry *svc, const char *service, int
 				start_adblock(svc->arg);
 			return 1;
 #endif
+#ifdef TCONFIG_UPNP
 		case SVCOP_UPNP:
 			if (act_stop)
 				stop_upnp();
@@ -3419,6 +3428,7 @@ static int svc_exec_simple(const struct svc_entry *svc, const char *service, int
 			if (act_start)
 				start_upnp();
 			return 1;
+#endif /* TCONFIG_UPNP */
 #ifdef TCONFIG_BT
 		case SVCOP_BITTORRENT:
 			if (act_stop)
