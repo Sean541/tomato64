@@ -2080,7 +2080,7 @@ TomatoRefresh.prototype = {
 
 		this.updateUI('start');
 
-		if ((e = E('refresh-button')) != null) {
+		if ((this.dontuseButton != 1) && ((e = E('refresh-button')) != null)) {
 			if (e.value == 'Refresh')
 				this.once = 1;
 		}
@@ -3842,7 +3842,7 @@ function updateAlertBadgePosition(alertBox, header) {
 }
 
 // Global Poller
-var globalAlertPoller = new TomatoRefresh('isup.jsx', '', 5);
+var globalAlertPoller = new TomatoRefresh('isup.jsx', '', 5, '', 1);
 
 globalAlertPoller.refresh = function(text) {
 	try {
