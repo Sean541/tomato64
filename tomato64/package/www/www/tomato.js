@@ -1937,6 +1937,128 @@ function useAjax() {
 	return _useAjax;
 }
 
+/* httpd sends JavaScript literals. Decode them into private data before
+ * publishing any results, including the indexed MultiWAN QoS arrays */
+function invalidReply() {
+	throw new Error('Invalid router response');
+}
+
+function decodeString(s) {
+	return s.replace(/\\(?:x([\da-fA-F]{2})|u([\da-fA-F]{4}))|['\\\r\n]/g, function(match, x, u) {
+		if (!x && !u) invalidReply();
+		return String.fromCharCode(parseInt(x || u, 16));
+	});
+}
+
+function decodeText(text, name, limit) {
+	if (limit && text.length > limit * 6 + 256) invalidReply();
+	var m = /^\s*(\w+)\s*=\s*'([\s\S]*)';\s*$/.exec(text);
+	if (!m || m[1] != (name || 'cmdresult')) invalidReply();
+	var value = decodeString(m[2]);
+	if (limit && value.length > limit) invalidReply();
+	return value;
+}
+
+/* Each required field starts with its expected type (array, string or object) */
+function decodeData(text, required, optional) {
+	var data = Object.create(null), token;
+	var lexer = /\s+|\/\/[ \t]*(?=\r?\n|$)|'[^'\r\n]*'|0x[\da-fA-F]+|[+-]?\d+|parseInt\('\d+'\)|[a-zA-Z_]\w*|./g;
+
+	function next() {
+		var m, old = token;
+		if (old === '') invalidReply();
+		do {
+			m = lexer.exec(text);
+			if (!m) {
+				token = '';
+				break;
+			}
+			token = m[0];
+			if (token == "'") invalidReply();
+		} while (/^\s|^\/\//.test(token));
+		return old;
+	}
+
+	function expect(s) {
+		if (token != s) invalidReply();
+		next();
+	}
+
+	function key() {
+		var k = next();
+		if (k.charAt(0) == "'") k = decodeString(k.slice(1, -1));
+		else if (!/^[a-zA-Z_]\w*$/.test(k)) invalidReply();
+		if (k == '__proto__' || k == 'constructor' || k == 'prototype') invalidReply();
+		return k;
+	}
+
+	function value(depth) {
+		if (depth > 12) invalidReply();
+		var t = next();
+		if (t.charAt(0) == "'") return decodeString(t.slice(1, -1));
+		if (t == 'null') return null;
+		if (/^parseInt\(/.test(t)) t = t.slice(10, -2);
+		if (t == '[' || t == '{') {
+			var array = t == '[', end = array ? ']' : '}', result = array ? [] : Object.create(null);
+			while (token != end) {
+				if (array) result.push(value(depth + 1));
+				else {
+					var k = key();
+					expect(':');
+					result[k] = value(depth + 1);
+				}
+				if (token != ',') break;
+				next();
+			}
+			expect(end);
+			return result;
+		}
+		if (!t || !isFinite(t)) invalidReply();
+		return Number(t);
+	}
+
+	next();
+	while (token) {
+		if (token == 'var') next();
+		var name = key(), target = data, field = name;
+		if (!/^[a-zA-Z_]\w*$/.test(name)) invalidReply();
+		if ((required+' ').indexOf(':'+name+' ') < 0 && !(optional && optional.test(name))) {
+			/* asp_nvram() and isup.jsx also emit the build constants */
+			if (required.indexOf('o:nvram') < 0 || !/^(MAX_BRIDGE_ID|MAX_VLAN_ID|MAXWAN_NUM|MAX_PORT_ID|OVPN_CLIENT_COUNT|OVPN_SERVER_COUNT|WG_INTERFACE_COUNT|xifs)$/.test(name)) invalidReply();
+		}
+		if (token == '.') {
+			next();
+			field = key();
+			if (name != 'isup' && name != 'stats' && name != 'nvram') invalidReply();
+			if (!(name in data)) data[name] = Object.create(null);
+			target = data[name];
+			if (!target || typeof target != 'object' || Object.getPrototypeOf(target) !== null) invalidReply();
+		}
+		else if (token == '[') {
+			next();
+			field = next();
+			expect(']');
+			target = data[name];
+			if ((name != 'qrates_in' && name != 'qrates_out') || !Array.isArray(target) || !/^[1-9]\d?$/.test(field)) invalidReply();
+		}
+		expect('=');
+		if (field in target) invalidReply();
+		target[field] = value(0);
+		expect(';');
+	}
+	required.split(' ').forEach(function(k) {
+		var v = data[k.slice(2)];
+		if (k[0] == 'a' && !Array.isArray(v)) invalidReply();
+		if (k[0] == 's' && typeof v != 'string') invalidReply();
+		if (k[0] == 'o' && (!v || typeof v != 'object' || Array.isArray(v))) invalidReply();
+	});
+	return data;
+}
+
+function decodeArray(text, name) {
+	return decodeData(text, 'a:'+name)[name];
+}
+
 function XmlHttp() {
 	if ((!useAjax()) || ((this.xob = xmlHttpObj()) == null)) return null;
 	return this;
@@ -2675,6 +2797,11 @@ function navi() {
 			['Tor',				'tor.asp'],
 /* TOR-END */
 			['VLAN',			'vlan.asp'],
+/* TOMATO64-BEGIN */
+/* TOMATO64-BONDING-BEGIN */
+			['Bonding',		'bonding.asp'],
+/* TOMATO64-BONDING-END */
+/* TOMATO64-END */
 			['LAN Access',			'access.asp'],
 /* BCM53XX-BEGIN */
 			['Virtual Wireless',		'wlanvifs.asp'],
@@ -3160,7 +3287,7 @@ function searchOUI(n, i) {
 
 	xoboui = new XmlHttp();
 	xoboui.onCompleted = function(text, xml) {
-		eval(text);
+		cmdresult = decodeText(text);
 		displayOUI(i);
 	}
 	xoboui.onError = function(x) {
@@ -3413,16 +3540,66 @@ function insOvl() {
 }
 /* TOMATO64-END */
 
+function showNotice(msg) {
+	msg = msg.trim();
+	elem.setInnerHTML('notice_container', '<div id="notice" style="white-space:pre-line">'+escapeHTML(msg)+'<\/div><br style="clear:both">');
+	elem.display('notice_container', msg != '');
+}
+
+function checkReplyArray(row, count, type) {
+	if (!Array.isArray(row) || row.length != count) invalidReply();
+	for (var i = 0; i < count; ++i)
+		if (typeof row[i] != type) invalidReply();
+}
+
+function checkWanDns(rows) {
+	checkReplyArray(rows, MAXWAN_NUM, 'object');
+	for (var i = 0; i < rows.length; ++i) {
+		if (!Array.isArray(rows[i])) invalidReply();
+		checkReplyArray(rows[i], rows[i].length, 'string');
+	}
+}
+
+function refreshError(ref) {
+	if (!ref.invalid) console.warn('Invalid router response: '+ref.actionURL);
+	ref.invalid = true;
+}
+
 var up = new TomatoRefresh('isup.jsx', '', 5);
 up.refresh = function(text) {
-	isup = {};
 	try {
-		eval(text);
+		/* isup.jsx also runs as an initial script. Its two initializer
+		 * guards are unnecessary when reading into a fresh record */
+		var globals = /^(ddnsx(\d*_wanip|\d+_ip_get|_msg|_last)|etherstates|etherwans|jffs2|brcmnand|cifs[12])$/;
+		var data = decodeData(text.replace(/^if \(typeof (nvram|stats) === 'undefined' \|\| \1\.length == 0\) \1 = \{ \};/gm, ''), 'o:isup o:nvram o:stats a:ddnsx_msg a:ddnsx_last', globals);
+		if (typeof data.isup.dnsmasq != 'number') invalidReply();
+		checkWanDns(data.stats.dns);
+		checkReplyArray(data.ddnsx_msg, typeof clients_num == 'number' ? clients_num : data.ddnsx_msg.length, 'string');
+		checkReplyArray(data.ddnsx_last, data.ddnsx_msg.length, 'string');
+		/* Service states also appear in generated button handlers. */
+		for (var key in data.isup)
+			if (typeof data.isup[key] != (/^(time|ntp|notice_(ip6?tables|jffs|cifs|alert))$/.test(key) ? 'string' : 'number')) invalidReply();
+		isup = data.isup;
+		stats.dns = data.stats.dns;
+		for (key in data.nvram)
+			if (/^wan\d*_(dns|proto)$/.test(key)
+/* DNSCRYPT-BEGIN */
+			    || key == 'dnscrypt_proxy' || key == 'dnscrypt_priority'
+/* DNSCRYPT-END */
+/* STUBBY-BEGIN */
+			    || key == 'stubby_proxy' || key == 'stubby_priority'
+/* STUBBY-END */
+/* CTRLD-BEGIN */
+			    || key == 'ctrld_proxy' || key == 'ctrld_priority'
+/* CTRLD-END */
+			) nvram[key] = data.nvram[key];
+		for (var name in data)
+			if (globals.test(name)) window[name] = data[name];
 	}
 	catch (ex) {
-		//alert('ex='+ex);
-		isup = {};
+		return refreshError(this);
 	}
+	this.invalid = false;
 	if (typeof show === 'function') show();
 }
 
@@ -3768,6 +3945,181 @@ var PortNames = {
 };
 /* TOMATO64-END */
 
+/* TOMATO64-BEGIN */
+/* TOMATO64-BONDING-BEGIN */
+// -----------------------------------------------------------------------------
+// Link aggregation (Advanced > Bonding)
+// -----------------------------------------------------------------------------
+// bond_list holds one record per bond (bond0, bond1, ...), records split by
+// '>', fields by '<':  ports<mode<hash<lacp_rate<miimon<min_links<primary
+//
+// A bond stands in for its members in every derived interface list (the
+// lan*_ifnames, wan*_ifnameX and vlan*hwname values the VLAN page writes):
+// the lowest member's ethN / ethN.VID become bondK / bondK.VID and the other
+// members' names are dropped. That is only reversible because the members
+// must share one VLAN layout, which both pages check before saving.
+var Bonds = {
+	MAX: 4,
+	MODES: [['802.3ad','802.3ad (LACP)'],['balance-xor','Static (balance-xor)'],['active-backup','Active-backup (failover)']],
+	HASHES: [['layer2','Layer 2 (MAC)'],['layer2+3','Layer 2+3 (MAC + IP)'],['layer3+4','Layer 3+4 (IP + port)']],
+
+	parse: function(s) {
+		var out = [], recs = (s || '').split('>');
+		for (var i = 0; i < recs.length; ++i) {
+			if (recs[i] == '')
+				continue;
+			var f = recs[i].split('<'), ports = [], p = (f[0] || '').split(' ');
+			for (var j = 0; j < p.length; ++j)
+				if (p[j].match(/^\d+$/))
+					ports.push(parseInt(p[j], 10));
+			ports.sort(function(a, b) { return a - b; });
+			out.push({ ports: ports, mode: f[1] || '802.3ad', hash: f[2] || 'layer2+3', lacp: f[3] || 'fast',
+			           miimon: f[4] || '100', minlinks: f[5] || '0', primary: (f[6] || '') });
+		}
+		return out;
+	},
+
+	format: function(bonds) {
+		var r = [];
+		for (var i = 0; i < bonds.length; ++i) {
+			var b = bonds[i];
+			r.push([b.ports.join(' '), b.mode, b.hash, b.lacp, b.miimon, b.minlinks, b.primary].join('<'));
+		}
+		return r.join('>');
+	},
+
+	/* bond index a port belongs to, or -1 */
+	portBond: function(bonds, port) {
+		for (var i = 0; i < bonds.length; ++i)
+			if (bonds[i].ports.indexOf(port) >= 0)
+				return i;
+		return -1;
+	},
+
+	/* bondable ports, one group per switch or stand-alone MAC
+	 * ("0,2,3 6,7" -> [[0,2,3],[6,7]]); ports beyond nvram nics (NICs
+	 * that this machine doesn't have) are left out */
+	groups: function() {
+		var out = [], g = (nvram.bond_portgroups || '').split(' ');
+		var nics = parseInt(nvram.nics || '', 10);
+		for (var i = 0; i < g.length; ++i) {
+			if (g[i] == '')
+				continue;
+			var p = g[i].split(','), grp = [];
+			for (var j = 0; j < p.length; ++j)
+				if (p[j] != '' && !(nics > 0 && parseInt(p[j], 10) >= nics))
+					grp.push(parseInt(p[j], 10));
+			if (grp.length)
+				out.push(grp);
+		}
+		return out;
+	},
+
+	groupOf: function(port) {
+		var g = this.groups();
+		for (var i = 0; i < g.length; ++i)
+			if (g[i].indexOf(port) >= 0)
+				return i;
+		return -1;
+	},
+
+	/* forwarded in the switch: balance-xor, every member a hwxor port */
+	hwOffload: function(b) {
+		if (b.mode != 'balance-xor')
+			return 0;
+		var hw = (nvram.bond_hwxor || '').split(',');
+		for (var i = 0; i < b.ports.length; ++i)
+			if (hw.indexOf(b.ports[i].toString()) < 0)
+				return 0;
+		return 1;
+	},
+
+	_dedup: function(l) {
+		var out = [];
+		for (var i = 0; i < l.length; ++i)
+			if (l[i] != '' && out.indexOf(l[i]) < 0)
+				out.push(l[i]);
+		return out.join(' ');
+	},
+
+	/* ethN[.VID] of bond members -> bondK[.VID] */
+	collapse: function(s, bonds) {
+		var t = (s || '').split(' '), out = [];
+		for (var i = 0; i < t.length; ++i) {
+			var m = t[i].match(/^eth(\d+)(\.\d+)?$/), k;
+			if (m && (k = this.portBond(bonds, parseInt(m[1], 10))) >= 0) {
+				if (bonds[k].ports[0] == parseInt(m[1], 10))
+					out.push('bond'+k+(m[2] || ''));
+				continue;
+			}
+			out.push(t[i]);
+		}
+		return this._dedup(out);
+	},
+
+	/* bondK[.VID] -> every member's ethN[.VID] */
+	expand: function(s, bonds) {
+		var t = (s || '').split(' '), out = [];
+		for (var i = 0; i < t.length; ++i) {
+			var m = t[i].match(/^bond(\d+)(\.\d+)?$/);
+			if (m && bonds[parseInt(m[1], 10)]) {
+				var b = bonds[parseInt(m[1], 10)];
+				for (var j = 0; j < b.ports.length; ++j)
+					out.push('eth'+b.ports[j]+(m[2] || ''));
+				continue;
+			}
+			out.push(t[i]);
+		}
+		return this._dedup(out);
+	},
+
+	/* the nvram variables holding derived interface names */
+	ifnameVars: function() {
+		var v = [], i;
+		for (i = 0; i <= MAX_BRIDGE_ID; ++i)
+			v.push('lan'+(i ? i : '')+'_ifnames');
+		for (i = 0; i < MAXWAN_NUM; ++i)
+			v.push('wan'+((i > 0) ? (i + 1) : '')+'_ifnameX');
+		for (i = 0; i <= MAX_VLAN_ID; ++i)
+			v.push('vlan'+i+'hwname');
+		return v;
+	},
+
+	/* port -> 'u'ntagged / 't'agged / '' for one vlanNports value */
+	_vlanMembership: function(ports, port) {
+		var t = (ports || '').split(' ');
+		for (var i = 0; i < t.length; ++i) {
+			var m = t[i].match(/^(\d+)(t?)\*?$/);
+			if (m && parseInt(m[1], 10) == port)
+				return m[2] ? 't' : 'u';
+		}
+		return '';
+	},
+
+	/* '' if every bond's members share one VLAN layout and stay off the WAN,
+	 * else a message. vlanPorts(i) returns vlan<i>ports; wanIfs is the list
+	 * of WAN interface names (members' ethN form). */
+	checkLayout: function(bonds, vlanPorts, wanIfs) {
+		for (var k = 0; k < bonds.length; ++k) {
+			var b = bonds[k], names = [];
+			for (var j = 0; j < b.ports.length; ++j)
+				names.push(PortNames.getHardwareLabel(b.ports[j]));
+			for (var j = 0; j < b.ports.length; ++j)
+				if ((' '+wanIfs.join(' ')+' ').match(new RegExp(' eth'+b.ports[j]+'(\\.\\d+)? ')))
+					return 'bond'+k+': '+names[j]+' carries a WAN; bonds are for LAN ports only.';
+			for (var i = 0; i <= MAX_VLAN_ID; ++i) {
+				var v = vlanPorts(i), first = this._vlanMembership(v, b.ports[0]);
+				for (var j = 1; j < b.ports.length; ++j)
+					if (this._vlanMembership(v, b.ports[j]) != first)
+						return 'bond'+k+': ports '+names.join(', ')+' must be in the same VLANs, tagged the same way (Advanced: VLAN).';
+			}
+		}
+		return '';
+	}
+};
+/* TOMATO64-BONDING-END */
+/* TOMATO64-END */
+
 // ============================================================================
 // Global Header Alert Badge & Modal Poller
 // ============================================================================
@@ -3846,8 +4198,10 @@ var globalAlertPoller = new TomatoRefresh('isup.jsx', '', 5, '', 1);
 
 globalAlertPoller.refresh = function(text) {
 	try {
-		eval(text);
-		var msg = (typeof isup !== 'undefined' && isup.notice_alert) ? isup.notice_alert.trim() : '';
+		var globals = /^(ddnsx(\d*_wanip|\d+_ip_get|_msg|_last)|etherstates|etherwans|jffs2|brcmnand|cifs[12])$/;
+		var data = decodeData(text.replace(/^if \(typeof (nvram|stats) === 'undefined' \|\| \1\.length == 0\) \1 = \{ \};/gm, ''), 'o:isup o:nvram o:stats a:ddnsx_msg a:ddnsx_last', globals);
+		this.invalid = false;
+		var msg = (typeof data.isup.notice_alert === 'string') ? data.isup.notice_alert.trim() : '';
 		var header = E('header');
 		if (!header) return;
 
@@ -3881,7 +4235,9 @@ globalAlertPoller.refresh = function(text) {
 				x.post('shell.cgi', 'action=execute&command=' + escapeCGI('rm -f /var/notice/alert') + '&_http_id=' + (nvram.http_id || ''));
 			};
 		}
-	} catch (e) { }
+	} catch (e) {
+		return refreshError(this);
+	}
 };
 
 // Start poller on window load

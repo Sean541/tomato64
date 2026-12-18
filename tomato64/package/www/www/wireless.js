@@ -92,8 +92,7 @@ function refreshChannels(uidx) {
 		try {
 			var e, i, buf, val;
 
-			var wl_channels = [];
-			eval(text);
+			var wl_channels = decodeArray(text, 'wl_channels');
 
 			ghz[uidx] = [];
 			max_channel[uidx] = 0;
@@ -318,8 +317,14 @@ function startWirelessScan(u, button, spinner, completed, showScanning, hideScan
 		var error = '', changed = null;
 		if (!task.cancelled) {
 			try {
-				var wlscandata = [];
-				eval(text);
+/* TOMATO64-REMOVE-BEGIN */
+				var wlscandata = decodeArray(text, 'wlscandata');
+/* TOMATO64-REMOVE-END */
+/* TOMATO64-BEGIN */
+				/* mac80211 also sends wlscanmsg, naming any band the driver refused to scan */
+				var reply = decodeData(text, 'a:wlscandata', /^wlscanmsg$/), wlscandata = reply.wlscandata;
+				if (typeof reply.wlscanmsg == 'string') wlscanmsg = reply.wlscanmsg;
+/* TOMATO64-END */
 				if (wlscandata.length && wlscandata[0][0] === null) throw new Error(wlscandata[0][1]);
 				changed = completed(wlscandata);
 			}

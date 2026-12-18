@@ -78,7 +78,6 @@ endif
 
 # Distinguish version
 ifneq ($(TCONFIG_BCMARM),y)
-	sed -i $(INSTALLDIR)/www/status-data.jsx -e "/BCMARM-BEGIN/,/BCMARM-END/d"
 	sed -i $(INSTALLDIR)/www/status-overview.asp -e "/BCMARM-BEGIN/,/BCMARM-END/d"
 	sed -i $(INSTALLDIR)/www/admin-access.asp -e "/BCMARM-BEGIN/,/BCMARM-END/d"
 	sed -i $(INSTALLDIR)/www/admin-buttons.asp -e "/BCMARM-BEGIN/,/BCMARM-END/d"
@@ -91,7 +90,6 @@ ifneq ($(TCONFIG_BCMARM),y)
 	sed -i $(INSTALLDIR)/www/nas-samba.asp -e "/BCMARM-BEGIN/,/BCMARM-END/d"
 	sed -i $(INSTALLDIR)/www/advanced-wireless.asp -e "/BCMARM-BEGIN/,/BCMARM-END/d"
 else
-	sed -i $(INSTALLDIR)/www/status-data.jsx -e "/BCMARM-NO-BEGIN/,/BCMARM-NO-END/d"
 	sed -i $(INSTALLDIR)/www/status-overview.asp -e "/BCMARM-NO-BEGIN/,/BCMARM-NO-END/d"
 	sed -i $(INSTALLDIR)/www/admin-buttons.asp -e "/BCMARM-NO-BEGIN/,/BCMARM-NO-END/d"
 	sed -i $(INSTALLDIR)/www/qos-graphs.asp -e "/BCMARM-NO-BEGIN/,/BCMARM-NO-END/d"
@@ -305,7 +303,6 @@ endif
 # only add for RT-N+ routers
 ifeq ($(TCONFIG_RTNPLUS),)
 	sed -i $(INSTALLDIR)/www/status-overview.asp -e "/RTNPLUS-BEGIN/,/RTNPLUS-END/d"
-	sed -i $(INSTALLDIR)/www/status-data.jsx -e "/RTNPLUS-BEGIN/,/RTNPLUS-END/d"
 	sed -i $(INSTALLDIR)/www/basic-ipv6.asp -e "/RTNPLUS-BEGIN/,/RTNPLUS-END/d"
 	sed -i $(INSTALLDIR)/www/basic-network.asp -e "/RTNPLUS-BEGIN/,/RTNPLUS-END/d"
 	sed -i $(INSTALLDIR)/www/advanced-wlanvifs.asp -e "/RTNPLUS-BEGIN/,/RTNPLUS-END/d"
@@ -558,7 +555,7 @@ ifneq ($(TCONFIG_STUBBY),y)
 endif
 
 ifeq ($(filter y,$(TCONFIG_DNSCRYPT) $(TCONFIG_STUBBY) $(TCONFIG_CTRLD)),)
-	sed -i $(INSTALLDIR)/www/advanced-dhcpdns.asp $(INSTALLDIR)/www/basic-ddns.asp $(INSTALLDIR)/www/status-data.jsx $(INSTALLDIR)/www/tomato.js -e "/ENCRYPTEDDNS-BEGIN/,/ENCRYPTEDDNS-END/d"
+	sed -i $(INSTALLDIR)/www/advanced-dhcpdns.asp $(INSTALLDIR)/www/basic-ddns.asp $(INSTALLDIR)/www/status-overview.asp $(INSTALLDIR)/www/tomato.js -e "/ENCRYPTEDDNS-BEGIN/,/ENCRYPTEDDNS-END/d"
 endif
 
 # Only include the dnssec/stubby (common part) option if one of them is compiled in
@@ -742,6 +739,7 @@ endif
 	rm -f $(INSTALLDIR)/www/admin-buttons.asp
 
 	sed -i $(INSTALLDIR)/www/tomato.js -e "/TOMATO64-REMOVE-BEGIN/,/TOMATO64-REMOVE-END/d"
+	sed -i $(INSTALLDIR)/www/wireless.js -e "/TOMATO64-REMOVE-BEGIN/,/TOMATO64-REMOVE-END/d"
 	sed -i $(INSTALLDIR)/www/at.css -e "/TOMATO64-REMOVE-BEGIN/,/TOMATO64-REMOVE-END/d"
 	sed -i $(INSTALLDIR)/www/bwm-common.js -e "/TOMATO64-REMOVE-BEGIN/,/TOMATO64-REMOVE-END/d"
 	sed -i $(INSTALLDIR)/www/bwlimit.asp -e "/TOMATO64-REMOVE-BEGIN/,/TOMATO64-REMOVE-END/d"
@@ -782,6 +780,7 @@ endif
 	sed -i 's,___HASH_SHORT___,${HASH_SHORT},g' $(INSTALLDIR)/www/about.asp
 else
 	sed -i $(INSTALLDIR)/www/tomato.js -e "/TOMATO64-BEGIN/,/TOMATO64-END/d"
+	sed -i $(INSTALLDIR)/www/wireless.js -e "/TOMATO64-BEGIN/,/TOMATO64-END/d"
 	sed -i $(INSTALLDIR)/www/at.css -e "/TOMATO64-BEGIN/,/TOMATO64-END/d"
 	sed -i $(INSTALLDIR)/www/bwm-common.js -e "/TOMATO64-BEGIN/,/TOMATO64-END/d"
 	sed -i $(INSTALLDIR)/www/bwlimit.asp -e "/TOMATO64-BEGIN/,/TOMATO64-END/d"
@@ -849,6 +848,14 @@ ifeq ($(PLATFORM_HAS_MT7996APP),y)
 else
 	sed -i $(INSTALLDIR)/www/tomato.js -e "/TOMATO64-MT7996APP-BEGIN/,/TOMATO64-MT7996APP-END/d"
 	rm -f $(INSTALLDIR)/www/tools-wmonitor.asp
+endif
+
+# Advanced > Bonding: only on boards that declare bondable ports (PLATFORM_HAS_BONDING).
+ifeq ($(PLATFORM_HAS_BONDING),y)
+else
+	rm -f $(INSTALLDIR)/www/advanced-bonding.asp
+	sed -i $(INSTALLDIR)/www/tomato.js -e "/TOMATO64-BONDING-BEGIN/,/TOMATO64-BONDING-END/d"
+	sed -i $(INSTALLDIR)/www/advanced-vlan.asp -e "/TOMATO64-BONDING-BEGIN/,/TOMATO64-BONDING-END/d"
 endif
 
 # Wireless Ethernet Dispatch: only on MediaTek SoCs with the WED block and a WiFi
@@ -1053,6 +1060,7 @@ endif
 		-e "/TOMATO64-FAN-BEGIN/d"	-e "/TOMATO64-FAN-END/d" \
 		-e "/TOMATO64-WED-BEGIN/d"		-e "/TOMATO64-WED-END/d" \
 		-e "/TOMATO64-BRIDGER-BEGIN/d"	-e "/TOMATO64-BRIDGER-END/d" \
+		-e "/TOMATO64-BONDING-BEGIN/d"	-e "/TOMATO64-BONDING-END/d" \
 		-e "/TOMATO64-MT7996APP-BEGIN/d"	-e "/TOMATO64-MT7996APP-END/d" \
 		-e "/TOMATO64-BE14000-NO-BEGIN/d"	-e "/TOMATO64-BE14000-NO-END/d" \
 		-e "/TOMATO64-BE14000-BEGIN/d"		-e "/TOMATO64-BE14000-END/d" \
